@@ -1,16 +1,59 @@
 {
-  // TODO: Use all possible values to achieve complete example
-
+  // Path to directory containing workflow files.
+  // Absolute or relative to the config file.
+  // Can be omitted during inline run if workflow is provided as file path.
   "workflowsDirectory": "./workflows",
+
+  // Optional TUI color theme. All fields are optional hex color values.
+  // If omitted or null, default terminal colors will be used.
   "tuiColors": {
-    "background": "#0f141a"
+    // Overall terminal background
+    "background": "#0f141a",
+    // Main text color
+    "foreground": "#cdd6f4",
+    // Borders and separators
+    "border": "#313244",
+    // Secondary/muted text
+    "mutedForeground": "#6c7086",
+    // Used to accent main action elements like buttons, links, etc
+    "accent": "#89b4fa",
+    // Disabled widgets and text
+    "disabled": "#45475a",
+    // Error messages
+    "errorForeground": "#f38ba8",
+    // Success messages
+    "successForeground": "#a6e3a1"
   },
-  "agent": {
-    "apiKey": "***************",
-    "baseUrl": "https://api.openai.com/v1",
-    "model": "gpt-4.1"
-  },
+
+  // Browser configuration for CDP (Chrome DevTools Protocol) connection
   "browser": {
-    "headless": false
+    // Whether to run browser in headless mode (no visible UI)
+    "headless": false,
+    // The path to the browser executable (Chrome/Chromium/Firefox)
+    // If omitted, the browser will be searched for in common locations
+    "executablePath": "/usr/bin/chromium",
+    // The path to the user data directory
+    // Useful to preserve browser state (cookies, localStorage, etc.) between runs
+    "userDataDir": "/tmp/browser-data",
+    // The path to the downloads directory
+    "downloadsDir": "/tmp/downloads",
+    // The URL of the Chrome DevTools Protocol (CDP) endpoint
+    // If omitted, a new browser instance will be launched
+    // Use this to connect to an already running browser with --remote-debugging-port=9222
+    "cdpUrl": "http://localhost:9222"
+  },
+
+  // AI Agent configuration for LLM-powered automation steps
+  "agent": {
+    // Name of the model to use (e.g., "gpt-4", "gpt-4o", "claude-3-opus", "gpt-4.1")
+    "model": "gpt-4.1",
+    // API key for the AI provider
+    "apiKey": "***************",
+    // Base URL of AI API
+    // OpenAI: "https://api.openai.com/v1"
+    // Anthropic: "https://api.anthropic.com"
+    // Azure OpenAI: "https://your-resource.openai.azure.com/openai/deployments/your-deployment"
+    // Local (Ollama): "http://localhost:11434/v1"
+    "baseUrl": "https://api.openai.com/v1"
   }
 }
