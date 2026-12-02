@@ -19,6 +19,7 @@ pub struct CliLogger {
     warning_color: ColorSpec,
 
     json_theme: Theme,
+    silent: bool,
 }
 
 impl Default for CliLogger {
@@ -70,24 +71,45 @@ impl Default for CliLogger {
             error_color,
             warning_color,
             json_theme,
+            silent: false,
         }
     }
 }
 
 impl CliLogger {
+    #[must_use]
+    pub fn silent() -> Self {
+        Self {
+            silent: true,
+            ..Self::default()
+        }
+    }
+
     pub fn success(&mut self, message: &str) {
+        if self.silent {
+            return;
+        }
         print_line(self.stdout.by_ref(), message, &self.success_color);
     }
 
     pub fn error(&mut self, message: &str) {
+        if self.silent {
+            return;
+        }
         print_line(self.stderr.by_ref(), message, &self.error_color);
     }
 
     pub fn warning(&mut self, message: &str) {
+        if self.silent {
+            return;
+        }
         print_line(self.stdout.by_ref(), message, &self.warning_color);
     }
 
     pub fn info(&mut self, message: &str) {
+        if self.silent {
+            return;
+        }
         print_line(self.stdout.by_ref(), message, &self.info_color);
     }
 
@@ -96,6 +118,9 @@ impl CliLogger {
     where
         T: ?Sized + Serialize,
     {
+        if self.silent {
+            return;
+        }
         defer_on_unwind! {
             // Fallback
             let json_string = &serde_json::to_string_pretty(json).unwrap_or_default();
@@ -111,6 +136,9 @@ impl CliLogger {
     }
 
     pub fn reset(&mut self) {
+        if self.silent {
+            return;
+        }
         self.stdout.reset().ok();
         self.stderr.reset().ok();
     }

@@ -263,6 +263,54 @@ pub(crate) fn is_array_item(path: &[String], document: &Value) -> bool {
         && get_at_path(document, parent_path).is_some_and(Value::is_array)
 }
 
+pub(crate) fn can_move_array_item(path: &[String], document: &Value, offset: isize) -> bool {
+    let Some((item_path, item_index_position, index)) = array_item_location(path, document) else {
+        return false;
+    };
+    let Some(array) =
+        get_at_path(document, &item_path[..item_index_position]).and_then(Value::as_array)
+    else {
+        return false;
+    };
+    index < array.len()
+        && index
+            .checked_add_signed(offset)
+            .is_some_and(|target| target < array.len())
+}
+
+pub(crate) fn move_array_item_at_path(
+    document: &mut Value,
+    path: &[String],
+    offset: isize,
+) -> Option<Vec<String>> {
+    let (item_path, item_index_position, index) = array_item_location(path, document)?;
+    let array = get_mut_at_path(document, &item_path[..item_index_position])?.as_array_mut()?;
+    if index >= array.len() {
+        return None;
+    }
+    let target = index
+        .checked_add_signed(offset)
+        .filter(|target| *target < array.len())?;
+    array.swap(index, target);
+    let mut moved_path = path.to_vec();
+    moved_path[item_index_position] = target.to_string();
+    Some(moved_path)
+}
+
+fn array_item_location(path: &[String], document: &Value) -> Option<(Vec<String>, usize, usize)> {
+    let mut location = None;
+    for (position, segment) in path.iter().enumerate() {
+        if get_at_path(document, &path[..position]).is_some_and(Value::is_array)
+            && let Ok(index) = segment.parse::<usize>()
+        {
+            let mut item_path = path.to_vec();
+            item_path.truncate(position + 1);
+            location = Some((item_path, position, index));
+        }
+    }
+    location
+}
+
 pub(crate) fn field_hint(path: &[String]) -> Option<&'static str> {
     match path.last()?.as_str() {
         "networkConnectionTimeout" => {
@@ -331,7 +379,9 @@ pub(crate) fn variant_templates(
 
 #[cfg(test)]
 mod tests {
-    use super::{append_at_path, flatten, get_at_path, remove_array_item_at_path};
+    use super::{
+        append_at_path, flatten, get_at_path, move_array_item_at_path, remove_array_item_at_path,
+    };
     use serde_json::json;
 
     #[test]
@@ -365,5 +415,19 @@ mod tests {
             &["steps".into(), "0".into()]
         ));
         assert_eq!(value, json!({"steps":[]}));
+    }
+
+    #[test]
+    fn array_items_can_be_reordered_without_changing_other_fields() {
+        let mut value =
+            json!({"steps":[{"type":"wait","duration":1},{"type":"abort","message":"stop"}]});
+        let moved = move_array_item_at_path(&mut value, &["steps".into(), "0".into()], 1);
+        assert_eq!(moved, Some(vec!["steps".into(), "1".into()]));
+        assert_eq!(value["steps"][0]["type"], "abort");
+        assert_eq!(value["steps"][1]["duration"], 1);
+        assert_eq!(
+            move_array_item_at_path(&mut value, &["steps".into(), "0".into()], -1),
+            None
+        );
     }
 }

@@ -23,15 +23,13 @@ impl App {
     }
 
     pub(super) async fn save_open_file(&mut self) -> Result<()> {
-        let Some(open_file) = &mut self.open_file else {
+        let Some(open_file) = &self.open_file else {
             return Ok(());
         };
+        let path = open_file.path.clone();
         let content = open_file.editor.value();
         if matches!(
-            open_file
-                .path
-                .extension()
-                .and_then(|extension| extension.to_str()),
+            path.extension().and_then(|extension| extension.to_str()),
             Some("json" | "jsonc")
         ) {
             jsonc_parser::parse_to_serde_value::<Value>(
@@ -40,11 +38,14 @@ impl App {
             )
             .context("JSON/JSONC file is invalid and was not saved")?;
         }
-        tokio::fs::write(&open_file.path, content.as_bytes())
+        tokio::fs::write(&path, content.as_bytes())
             .await
-            .with_context(|| format!("Cannot write {}", open_file.path.display()))?;
-        open_file.dirty = false;
+            .with_context(|| format!("Cannot write {}", path.display()))?;
+        if let Some(open_file) = &mut self.open_file {
+            open_file.dirty = false;
+        }
         self.file_preview = Some(content);
+        self.reload_workflows_after_file_save(&path).await?;
         self.set_status("File saved.");
         Ok(())
     }
@@ -464,9 +465,10 @@ impl App {
             self.set_status("No workflow is selected.");
             return;
         }
-        self.tree_selected = self
+        let selected = self
             .tree_selected
             .min(self.tree_rows().len().saturating_sub(1));
+        self.select_tree_row(selected);
         self.set_status("Last workflow edit undone.");
     }
 }
@@ -511,4 +513,5 @@ pub(super) fn refresh_validation(entry: &mut crate::data::WorkflowEntry) {
             serde_json::from_value::<workflow::workflow_data::WorkflowData>(document.clone()).err()
         })
         .map(|error| error.to_string());
+    entry.dirty = true;
 }

@@ -3,7 +3,7 @@ mod keys;
 mod run;
 
 use crate::{data, editor::TextArea, tree::TreeRow};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use crossterm::event::{self, Event, KeyEventKind};
 use ratatui::DefaultTerminal;
 use serde_json::Value;
@@ -102,6 +102,8 @@ pub(super) struct App {
     pub(super) workflow_scroll: usize,
     pub(super) workflow_editing: bool,
     pub(super) tree_selected: usize,
+    pub(super) tree_scroll: usize,
+    tree_visible_lines: usize,
     pub(super) workflow_undo: Vec<Value>,
     pub(super) files: Vec<PathBuf>,
     pub(super) file_selected: usize,
@@ -112,13 +114,16 @@ pub(super) struct App {
     pub(super) status: String,
     pub(super) status_is_error: bool,
     pub(super) run: Option<RunState>,
+    pub(super) progress_scroll: u16,
     pub(super) context_scroll: u16,
+    pub(super) context_focused: bool,
     run_receiver: Option<UnboundedReceiver<RunEvent>>,
     run_stop: Option<Arc<AtomicBool>>,
 }
 
 impl App {
-    async fn new(config: config::Config) -> Result<Self> {
+    async fn new(mut config: config::Config) -> Result<Self> {
+        config.workflows_directory = normalize_path(&config.workflows_directory);
         let workflows = data::load_workflows(&config.workflows_directory).await?;
         let files = data::load_external_files(&config.workflows_directory).await?;
         Ok(Self {
@@ -129,6 +134,8 @@ impl App {
             workflow_scroll: 0,
             workflow_editing: false,
             tree_selected: 0,
+            tree_scroll: 0,
+            tree_visible_lines: 1,
             workflow_undo: Vec::new(),
             files,
             file_selected: 0,
@@ -139,7 +146,9 @@ impl App {
             status: "Welcome. Use the key hints below to navigate.".to_string(),
             status_is_error: false,
             run: None,
+            progress_scroll: 0,
             context_scroll: 0,
+            context_focused: false,
             run_receiver: None,
             run_stop: None,
         })
@@ -152,6 +161,20 @@ impl App {
             .map_or_else(Vec::new, crate::tree::flatten)
     }
 
+    pub(super) fn select_tree_row(&mut self, selected: usize) {
+        self.tree_selected = selected.min(self.tree_rows().len().saturating_sub(1));
+        self.keep_tree_selection_visible();
+    }
+
+    fn keep_tree_selection_visible(&mut self) {
+        let visible_lines = self.tree_visible_lines.max(1);
+        if self.tree_selected < self.tree_scroll {
+            self.tree_scroll = self.tree_selected;
+        } else if self.tree_selected >= self.tree_scroll.saturating_add(visible_lines) {
+            self.tree_scroll = self.tree_selected + 1 - visible_lines;
+        }
+    }
+
     pub(super) fn set_status(&mut self, message: impl Into<String>) {
         self.status = message.into();
         self.status_is_error = false;
@@ -162,14 +185,120 @@ impl App {
         self.status_is_error = true;
     }
 
+    pub(super) fn can_move_selected_item(&self, offset: isize) -> bool {
+        let Some(document) = self
+            .workflows
+            .get(self.workflow_selected)
+            .and_then(|entry| entry.document.as_ref())
+        else {
+            return false;
+        };
+        let rows = self.tree_rows();
+        let Some(row) = rows.get(self.tree_selected) else {
+            return false;
+        };
+        crate::tree::can_move_array_item(&row.path, document, offset)
+    }
+
+    pub(super) fn move_selected_array_item(&mut self, offset: isize) -> Result<()> {
+        if !self.can_move_selected_item(offset) {
+            self.set_status("No adjacent array item in that direction.");
+            return Ok(());
+        }
+        let path = self
+            .tree_rows()
+            .get(self.tree_selected)
+            .context("No workflow field is selected")?
+            .path
+            .clone();
+        self.remember_workflow();
+        let entry = self
+            .workflows
+            .get_mut(self.workflow_selected)
+            .context("No workflow is selected")?;
+        let document = entry
+            .document
+            .as_mut()
+            .context("Workflow has no valid data")?;
+        let moved_path = crate::tree::move_array_item_at_path(document, &path, offset)
+            .context("Could not move selected array item")?;
+        edit::refresh_validation(entry);
+        let selected = self
+            .tree_rows()
+            .iter()
+            .position(|row| row.path == moved_path)
+            .unwrap_or(self.tree_selected);
+        self.select_tree_row(selected);
+        self.set_status("Array item moved. Save to persist the workflow.");
+        Ok(())
+    }
+
     pub(super) async fn reload_workflows(&mut self) -> Result<()> {
-        self.workflows = data::load_workflows(&self.config.workflows_directory).await?;
-        self.workflow_selected = self
-            .workflow_selected
+        self.reload_workflows_preserving(None).await
+    }
+
+    pub(super) async fn reload_workflows_after_file_save(
+        &mut self,
+        saved_path: &std::path::Path,
+    ) -> Result<()> {
+        self.reload_workflows_preserving(Some(saved_path)).await
+    }
+
+    async fn reload_workflows_preserving(
+        &mut self,
+        replaced_path: Option<&std::path::Path>,
+    ) -> Result<()> {
+        let selected_entry = self.workflows.get(self.workflow_selected);
+        let selected_path = selected_entry.and_then(|entry| entry.path.clone());
+        let selected_draft_document = selected_entry
+            .filter(|entry| entry.path.is_none())
+            .and_then(|entry| entry.document.clone());
+        let selected_index = self.workflow_selected;
+        let dirty_entries = self
+            .workflows
+            .iter()
+            .filter(|entry| {
+                entry.dirty && replaced_path.is_none_or(|path| entry.path.as_deref() != Some(path))
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut workflows = data::load_workflows(&self.config.workflows_directory).await?;
+        for dirty in dirty_entries {
+            if let Some(path) = &dirty.path {
+                if let Some(index) = workflows
+                    .iter()
+                    .position(|entry| entry.path.as_ref() == Some(path))
+                {
+                    workflows[index] = dirty;
+                } else {
+                    workflows.push(dirty);
+                }
+            } else {
+                workflows.push(dirty);
+            }
+        }
+        workflows.sort_by(|left, right| left.path.cmp(&right.path));
+        self.workflows = workflows;
+        self.workflow_selected = selected_path
+            .as_ref()
+            .and_then(|path| {
+                self.workflows
+                    .iter()
+                    .position(|entry| entry.path.as_ref() == Some(path))
+            })
+            .or_else(|| {
+                selected_draft_document.as_ref().and_then(|document| {
+                    self.workflows.iter().position(|entry| {
+                        entry.path.is_none() && entry.document.as_ref() == Some(document)
+                    })
+                })
+            })
+            .unwrap_or(selected_index)
             .min(self.workflows.len().saturating_sub(1));
         self.tree_selected = self
             .tree_selected
             .min(self.tree_rows().len().saturating_sub(1));
+        self.keep_tree_selection_visible();
         Ok(())
     }
 
@@ -177,6 +306,24 @@ impl App {
         self.files = data::load_external_files(&self.config.workflows_directory).await?;
         self.file_selected = self.file_selected.min(self.files.len().saturating_sub(1));
         Ok(())
+    }
+}
+
+fn normalize_path(path: &std::path::Path) -> PathBuf {
+    if path.is_absolute() {
+        return path.to_path_buf();
+    }
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    if normalized.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        normalized
     }
 }
 
@@ -190,6 +337,9 @@ pub async fn render_tui(config: config::Config, _config_path: PathBuf) -> Result
 
 async fn run(terminal: &mut DefaultTerminal, mut app: App) -> Result<()> {
     loop {
+        let terminal_size = terminal.size()?;
+        app.tree_visible_lines = usize::from(terminal_size.height.saturating_sub(14).max(1));
+        app.keep_tree_selection_visible();
         app.process_run_events();
         terminal.draw(|frame| crate::ui::draw(frame, &app))?;
         if event::poll(Duration::from_millis(50))?
@@ -221,6 +371,8 @@ mod tests {
             workflow_scroll: 0,
             workflow_editing: true,
             tree_selected: 0,
+            tree_scroll: 0,
+            tree_visible_lines: 10,
             workflow_undo: Vec::new(),
             files: Vec::new(),
             file_selected: 0,
@@ -231,7 +383,9 @@ mod tests {
             status: String::new(),
             status_is_error: false,
             run: None,
+            progress_scroll: 0,
             context_scroll: 0,
+            context_focused: false,
             run_receiver: None,
             run_stop: None,
         }
@@ -453,8 +607,10 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let workflow_path = directory.path().join("delete-me.json");
         tokio::fs::write(&workflow_path, r#"{"name":"Delete me","steps":[]}"#).await?;
-        let mut config = config::Config::default();
-        config.workflows_directory = directory.path().to_path_buf();
+        let config = config::Config {
+            workflows_directory: directory.path().to_path_buf(),
+            ..Default::default()
+        };
         let mut app = App::new(config).await?;
 
         app.screen = Screen::Files;
@@ -471,11 +627,158 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn saving_workflow_json_in_files_view_refreshes_workflow_document() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let workflow_path = directory.path().join("edit-me.json");
+        tokio::fs::write(&workflow_path, r#"{"name":"Before","steps":[]}"#).await?;
+        let config = config::Config {
+            workflows_directory: directory.path().to_path_buf(),
+            ..Default::default()
+        };
+        let mut app = App::new(config).await?;
+        app.workflows[0]
+            .document
+            .as_mut()
+            .context("Workflow document")?["name"] = serde_json::json!("Unsaved in workflow view");
+        app.workflows[0].dirty = true;
+        app.file_selected = app
+            .files
+            .iter()
+            .position(|path| path == &workflow_path)
+            .context("Workflow JSON should be listed in Files")?;
+        app.open_selected_file().await?;
+        app.open_file = Some(OpenFile {
+            path: workflow_path,
+            editor: TextArea::new(r#"{"name":"After","steps":[]}"#),
+            dirty: true,
+        });
+
+        app.save_open_file().await?;
+
+        assert_eq!(app.workflows[0].name(), "After");
+        assert!(!app.workflows[0].dirty);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn reloading_workflows_preserves_dirty_in_memory_edits() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let workflow_path = directory.path().join("workflow.json");
+        tokio::fs::write(&workflow_path, r#"{"name":"From disk","steps":[]}"#).await?;
+        let config = config::Config {
+            workflows_directory: directory.path().to_path_buf(),
+            ..Default::default()
+        };
+        let mut app = App::new(config).await?;
+        app.workflows[0]
+            .document
+            .as_mut()
+            .context("Workflow document")?["name"] = serde_json::json!("Unsaved edit");
+        app.workflows[0].dirty = true;
+        tokio::fs::write(&workflow_path, r#"{"name":"External edit","steps":[]}"#).await?;
+
+        app.reload_workflows().await?;
+
+        assert_eq!(app.workflows[0].name(), "Unsaved edit");
+        assert!(app.workflows[0].dirty);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn reloading_keeps_the_selected_unsaved_draft_selected() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        tokio::fs::write(
+            directory.path().join("existing.json"),
+            r#"{"name":"Existing","steps":[]}"#,
+        )
+        .await?;
+        let config = config::Config {
+            workflows_directory: directory.path().to_path_buf(),
+            ..Default::default()
+        };
+        let mut app = App::new(config).await?;
+        let mut draft = data::WorkflowEntry::draft();
+        draft.document.as_mut().context("Draft document")?["name"] =
+            serde_json::json!("Selected draft");
+        app.workflows.push(draft);
+        app.workflow_selected = 1;
+
+        app.reload_workflows().await?;
+
+        assert_eq!(
+            app.workflows[app.workflow_selected].name(),
+            "Selected draft"
+        );
+        assert!(app.workflows[app.workflow_selected].path.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn alt_arrows_reorder_array_items_and_keep_selection_with_item() -> Result<()> {
+        let mut app = test_app();
+        app.workflows[0]
+            .document
+            .as_mut()
+            .context("Draft document")?["steps"] = serde_json::json!([
+            {"type":"wait","duration":25},
+            {"type":"abort","message":"stop"}
+        ]);
+        select_field(&mut app, &["steps", "0"])?;
+
+        app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT))
+            .await?;
+
+        assert_eq!(
+            app.workflows[0]
+                .document
+                .as_ref()
+                .and_then(|document| document["steps"][0]["type"].as_str()),
+            Some("abort")
+        );
+        assert_eq!(
+            app.tree_rows()[app.tree_selected]
+                .path
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            vec!["steps", "1"]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn workflow_field_scroll_waits_for_selection_to_leave_the_viewport() {
+        let mut app = test_app();
+        app.tree_visible_lines = 4;
+        app.select_tree_row(4);
+        assert_eq!(app.tree_scroll, 1);
+
+        app.select_tree_row(3);
+        assert_eq!(app.tree_scroll, 1);
+        app.select_tree_row(0);
+        assert_eq!(app.tree_scroll, 0);
+    }
+
+    #[test]
+    fn relative_workflow_directory_drops_repeated_current_directory_components() {
+        assert_eq!(
+            normalize_path(std::path::Path::new("././workflows")),
+            PathBuf::from("workflows")
+        );
+        assert_eq!(
+            normalize_path(std::path::Path::new("./")),
+            PathBuf::from(".")
+        );
+    }
+
+    #[tokio::test]
     async fn starting_selected_workflow_reaches_monitor_without_state_error() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let workflow_path = directory.path().join("wait.json");
-        let mut config = config::Config::default();
-        config.workflows_directory = directory.path().to_path_buf();
+        let config = config::Config {
+            workflows_directory: directory.path().to_path_buf(),
+            ..Default::default()
+        };
         let mut app = App::new(config).await?;
         let mut entry = data::WorkflowEntry::draft();
         entry.path = Some(workflow_path);

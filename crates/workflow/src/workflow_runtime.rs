@@ -52,8 +52,16 @@ impl std::fmt::Debug for RunningWorkflow {
 
 impl RunningWorkflow {
     pub(crate) fn new(data: WorkflowData, config: Box<Config>) -> Self {
+        Self::new_with_logging(data, config, false)
+    }
+
+    fn new_with_logging(data: WorkflowData, config: Box<Config>, silent: bool) -> Self {
         let browser = Mutex::new(Browser::new(&config.browser));
-        let logger = utils::logger::CliLogger::default();
+        let logger = if silent {
+            utils::logger::CliLogger::silent()
+        } else {
+            utils::logger::CliLogger::default()
+        };
 
         Self {
             data,
@@ -146,6 +154,7 @@ impl RunningWorkflow {
     }
 }
 
+//TODO: belongs to the TUI crate
 fn step_label(step: &step::WorkflowStepType) -> String {
     match step {
         step::WorkflowStepType::PageAction(action) => {
@@ -191,37 +200,32 @@ impl Workflow {
     /// # Errors
     /// This function returns an error if the workflow fails to run.
     pub async fn run(&mut self, config: Box<Config>) -> Result<()> {
-        self.run_with_progress(config, &mut |_| std::ops::ControlFlow::Continue(()))
+        self.run_with_updates_mode(config, &mut |_| std::ops::ControlFlow::Continue(()), false)
             .await
     }
 
-    /// Runs the workflow, reporting per-step progress through `on_step`.
-    /// A `ControlFlow::Break` from the callback stops execution at the next step
-    /// boundary and leaves the state as `Running`.
+    /// Runs a workflow without writing logger output to the terminal.
     ///
     /// # Errors
     /// This function returns an error if the workflow fails to run.
-    pub async fn run_with_progress(
-        &mut self,
-        config: Box<Config>,
-        on_step: &mut impl FnMut(StepProgress) -> std::ops::ControlFlow<()>,
-    ) -> Result<()> {
-        self.run_with_updates(config, &mut |update| on_step(update.progress))
-            .await
-    }
-
-    /// Runs the workflow and reports step progress together with a snapshot of
-    /// the current workflow context after each step boundary.
-    ///
-    /// # Errors
-    /// This function returns an error if the workflow fails to run.
-    pub async fn run_with_updates(
+    pub async fn run_with_updates_quiet(
         &mut self,
         config: Box<Config>,
         on_update: &mut impl FnMut(WorkflowUpdate) -> std::ops::ControlFlow<()>,
     ) -> Result<()> {
+        self.run_with_updates_mode(config, on_update, true).await
+    }
+
+    async fn run_with_updates_mode(
+        &mut self,
+        config: Box<Config>,
+        on_update: &mut impl FnMut(WorkflowUpdate) -> std::ops::ControlFlow<()>,
+        quiet: bool,
+    ) -> Result<()> {
         defer! {
-            utils::logger::CliLogger::default().reset();
+            if !quiet {
+                utils::logger::CliLogger::default().reset();
+            }
         }
 
         let get_running_state = |data: &mut WorkflowData| -> Result<WorkflowState> {
@@ -231,7 +235,11 @@ impl Workflow {
                 .context("Cannot run a draft workflow")?;
 
             Ok(WorkflowState::Running(
-                Box::new(RunningWorkflow::new(mem::take(data), config)),
+                Box::new(RunningWorkflow::new_with_logging(
+                    mem::take(data),
+                    config,
+                    quiet,
+                )),
                 workflow_file_path.clone(),
             ))
         };
@@ -262,6 +270,7 @@ impl Workflow {
                 .await?;
             }
 
+            //TODO: this doesn't seem to be used anymore
             let mut tracking = |update: WorkflowUpdate| on_update(update);
             let result = running_workflow
                 .run_steps(

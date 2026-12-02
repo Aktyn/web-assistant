@@ -8,6 +8,7 @@ pub(crate) struct WorkflowEntry {
     pub(crate) path: Option<PathBuf>,
     pub(crate) document: Option<Value>,
     pub(crate) error: Option<String>,
+    pub(crate) dirty: bool,
 }
 
 impl WorkflowEntry {
@@ -36,6 +37,7 @@ impl WorkflowEntry {
                 "networkConnectionTimeout": 600
             })),
             error: None,
+            dirty: true,
         }
     }
 }
@@ -70,6 +72,7 @@ pub(crate) async fn load_workflows(directory: &Path) -> Result<Vec<WorkflowEntry
                     path: Some(path),
                     document: None,
                     error: Some(format!("Cannot read file: {error}")),
+                    dirty: false,
                 });
                 continue;
             }
@@ -89,12 +92,14 @@ pub(crate) async fn load_workflows(directory: &Path) -> Result<Vec<WorkflowEntry
                     path: Some(path),
                     document: Some(document),
                     error,
+                    dirty: false,
                 });
             }
             Err(error) => workflows.push(WorkflowEntry {
                 path: Some(path),
                 document: None,
                 error: Some(error.to_string()),
+                dirty: false,
             }),
         }
     }
@@ -125,6 +130,7 @@ pub(crate) async fn save_workflow(directory: &Path, entry: &mut WorkflowEntry) -
         .with_context(|| format!("Cannot write workflow file {}", path.display()))?;
     entry.path = Some(path.clone());
     entry.error = None;
+    entry.dirty = false;
     Ok(path)
 }
 

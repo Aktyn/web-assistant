@@ -30,16 +30,25 @@ fn draw_workflow_list(frame: &mut Frame<'_>, list_area: Rect, app: &App) {
         } else {
             "  "
         };
-        let state = if entry.error.is_some() { " !" } else { "" };
+        let state = if entry.error.is_some() {
+            " !"
+        } else if entry.dirty {
+            " *"
+        } else {
+            ""
+        };
         let style = if index == app.workflow_selected {
             Style::default().fg(ACCENT).add_modifier(Modifier::BOLD)
         } else {
             Style::default().fg(Color::White)
         };
-        Line::from(Span::styled(
-            format!("{marker}{}{state}", entry.name()),
-            style,
-        ))
+        Line::from(vec![
+            Span::styled(format!("{marker}{}", entry.name()), style),
+            Span::styled(
+                state,
+                Style::default().fg(if entry.dirty { ACCENT } else { Color::Red }),
+            ),
+        ])
     });
     let focused = !app.workflow_editing;
     let block = focused_block(format!(" Workflows · {} ", app.workflows.len()), focused);
@@ -70,6 +79,10 @@ fn draw_workflow_detail(frame: &mut Frame<'_>, detail_area: Rect, app: &App) {
     let summary = vec![
         Line::from(vec![
             Span::styled(entry.name(), Style::default().fg(ACCENT).bold()),
+            Span::styled(
+                if entry.dirty { "  · modified" } else { "" },
+                Style::default().fg(if entry.dirty { ACCENT } else { MUTED }),
+            ),
             Span::raw(if app.workflow_editing {
                 "  · editing"
             } else {
@@ -115,8 +128,6 @@ fn draw_workflow_detail(frame: &mut Frame<'_>, detail_area: Rect, app: &App) {
             Span::styled(row.preview.clone(), value_style),
         ])
     });
-    let visible_lines = tree_area.height.saturating_sub(2);
-    let scroll = field_scroll_offset(app.tree_selected, visible_lines);
     frame.render_widget(
         Paragraph::new(Text::from_iter(tree_lines))
             .block(focused_block(
@@ -127,13 +138,9 @@ fn draw_workflow_detail(frame: &mut Frame<'_>, detail_area: Rect, app: &App) {
                 },
                 app.workflow_editing,
             ))
-            .scroll((u16::try_from(scroll).unwrap_or(u16::MAX), 0)),
+            .scroll((u16::try_from(app.tree_scroll).unwrap_or(u16::MAX), 0)),
         tree_area,
     );
-}
-
-fn field_scroll_offset(selected: usize, visible_lines: u16) -> usize {
-    selected.saturating_sub(usize::from(visible_lines.saturating_sub(1)))
 }
 
 fn focused_block(title: impl Into<ratatui::text::Line<'static>>, focused: bool) -> Block<'static> {
@@ -146,17 +153,4 @@ fn focused_block(title: impl Into<ratatui::text::Line<'static>>, focused: bool) 
         } else {
             BorderType::Plain
         })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::field_scroll_offset;
-
-    #[test]
-    fn field_list_scrolls_only_when_selection_reaches_viewport_end() {
-        assert_eq!(field_scroll_offset(4, 12), 0);
-        assert_eq!(field_scroll_offset(11, 12), 0);
-        assert_eq!(field_scroll_offset(12, 12), 1);
-        assert_eq!(field_scroll_offset(20, 12), 9);
-    }
 }

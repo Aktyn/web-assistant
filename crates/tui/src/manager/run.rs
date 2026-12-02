@@ -57,7 +57,7 @@ impl App {
                 }
             };
             let result = workflow
-                .run_with_updates(Box::new(config), &mut callback)
+                .run_with_updates_quiet(Box::new(config), &mut callback)
                 .await
                 .map_err(|error| format!("{error:#}"));
             let successful = matches!(workflow.state, WorkflowState::SuccessfulRun(_));
@@ -72,7 +72,9 @@ impl App {
             events: vec!["Run started".to_string()],
             error: None,
         });
+        self.progress_scroll = 0;
         self.context_scroll = 0;
+        self.context_focused = false;
         self.run_receiver = Some(receiver);
         self.run_stop = Some(stop);
         self.screen = super::Screen::Monitor;
@@ -142,6 +144,13 @@ impl App {
                 }
             }
         }
+        let maximum_scroll = self
+            .run
+            .as_ref()
+            .map_or(0, |run| run.events.len().saturating_sub(1));
+        self.progress_scroll = self
+            .progress_scroll
+            .min(u16::try_from(maximum_scroll).unwrap_or(u16::MAX));
     }
 }
 

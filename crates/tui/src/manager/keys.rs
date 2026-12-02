@@ -18,6 +18,7 @@ impl App {
             return Ok(true);
         }
         if key.code == KeyCode::Char('w') {
+            self.reload_workflows().await?;
             self.screen = super::Screen::Workflows;
             self.set_status("Workflow list.");
             return Ok(false);
@@ -169,7 +170,7 @@ impl App {
                     bail!("Could not remove selected workflow field");
                 }
                 super::edit::refresh_validation(entry);
-                self.tree_selected = self.tree_selected.saturating_sub(1);
+                self.select_tree_row(self.tree_selected.saturating_sub(1));
                 self.set_status("Workflow item removed. Save to persist the workflow.");
             }
             ConfirmAction::DeleteFile(index) => {
@@ -203,24 +204,31 @@ impl App {
             return Ok(());
         }
         match key.code {
+            KeyCode::Up if self.workflow_editing && key.modifiers.contains(KeyModifiers::ALT) => {
+                self.move_selected_array_item(-1)?;
+            }
+            KeyCode::Down if self.workflow_editing && key.modifiers.contains(KeyModifiers::ALT) => {
+                self.move_selected_array_item(1)?;
+            }
             KeyCode::Up | KeyCode::Char('k') if self.workflow_editing => {
-                self.tree_selected = self.tree_selected.saturating_sub(1);
+                self.select_tree_row(self.tree_selected.saturating_sub(1));
                 self.show_selected_field_hint();
             }
             KeyCode::Down | KeyCode::Char('j') if self.workflow_editing => {
-                self.tree_selected =
-                    (self.tree_selected + 1).min(self.tree_rows().len().saturating_sub(1));
+                self.select_tree_row(self.tree_selected.saturating_add(1));
                 self.show_selected_field_hint();
             }
             KeyCode::Up | KeyCode::Char('k') => {
                 self.workflow_selected = self.workflow_selected.saturating_sub(1);
                 self.tree_selected = 0;
+                self.tree_scroll = 0;
                 self.workflow_undo.clear();
             }
             KeyCode::Down | KeyCode::Char('j') => {
                 self.workflow_selected =
                     (self.workflow_selected + 1).min(self.workflows.len().saturating_sub(1));
                 self.tree_selected = 0;
+                self.tree_scroll = 0;
                 self.workflow_undo.clear();
             }
             KeyCode::Char('n') if !self.workflow_editing => {
@@ -233,6 +241,7 @@ impl App {
                     .iter()
                     .position(|row| row.path.len() == 1 && row.path[0] == "name")
                     .unwrap_or(0);
+                self.tree_scroll = 0;
                 self.set_status("Draft created. Edit fields, then Ctrl+S to save.");
             }
             KeyCode::Char('e') if self.workflow_editing => self.edit_selected_node(),
@@ -240,6 +249,7 @@ impl App {
             KeyCode::Char('e') => {
                 self.workflow_editing = true;
                 self.tree_selected = 0;
+                self.tree_scroll = 0;
                 self.set_status("Workflow field editor. Select a field, then press e.");
             }
             KeyCode::Esc if self.workflow_editing => {
@@ -372,8 +382,28 @@ impl App {
                     );
                 }
             }
-            KeyCode::Up => self.context_scroll = self.context_scroll.saturating_sub(1),
-            KeyCode::Down => self.context_scroll = self.context_scroll.saturating_add(1),
+            KeyCode::Tab => {
+                self.context_focused = !self.context_focused;
+                self.set_status(if self.context_focused {
+                    "Current context focused; use ↑/↓ to scroll."
+                } else {
+                    "Progress history focused; use ↑/↓ to browse events."
+                });
+            }
+            KeyCode::Up if self.context_focused => {
+                self.context_scroll = self.context_scroll.saturating_sub(1);
+            }
+            KeyCode::Down if self.context_focused => {
+                self.context_scroll = self.context_scroll.saturating_add(1);
+            }
+            KeyCode::Up => {
+                let event_count = self.run.as_ref().map_or(0, |run| run.events.len());
+                self.progress_scroll = self
+                    .progress_scroll
+                    .saturating_add(1)
+                    .min(u16::try_from(event_count.saturating_sub(1)).unwrap_or(u16::MAX));
+            }
+            KeyCode::Down => self.progress_scroll = self.progress_scroll.saturating_sub(1),
             _ => {}
         }
         Ok(())
