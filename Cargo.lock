@@ -3621,12 +3621,12 @@ dependencies = [
  "anyhow",
  "config",
  "crossterm",
+ "jsonc-parser",
  "log",
  "ratatui",
  "serde_json",
  "tempfile",
  "tokio",
- "tui-logger",
  "utils",
  "workflow",
 ]

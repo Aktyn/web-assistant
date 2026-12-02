@@ -22,8 +22,6 @@ async fn main() -> ExitCode {
 }
 
 async fn run_tui(config_path: Option<&PathBuf>) -> Result<()> {
-    // dotenvy::dotenv().ok();
-
     // NOTE: TUI logger is initialized here to catch early core logs
     tui_logger::init_logger(tui_logger::LevelFilter::Trace)?;
     tui_logger::set_default_level(tui_logger::LevelFilter::Trace);

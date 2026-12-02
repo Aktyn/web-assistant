@@ -10,7 +10,8 @@ impl super::RunningWorkflow {
         &self,
         step: &step::ConditionStep,
         workflow_file_path: &Path,
-    ) -> Result<()> {
+        on_step: &mut impl FnMut(super::WorkflowUpdate) -> ControlFlow<()>,
+    ) -> Result<ControlFlow<()>> {
         let is_met: bool = match &step.condition {
             step::Condition::MatchRegex(match_regex_condition) => {
                 let regex = Regex::new(&match_regex_condition.pattern)?;
@@ -43,17 +44,9 @@ impl super::RunningWorkflow {
         };
 
         if is_met {
-            Box::pin(self.run_steps(&step.then, workflow_file_path, &mut |_| {
-                ControlFlow::Continue(())
-            }))
-            .await?;
+            Box::pin(self.run_steps(&step.then, workflow_file_path, on_step)).await
         } else {
-            Box::pin(self.run_steps(&step.else_, workflow_file_path, &mut |_| {
-                ControlFlow::Continue(())
-            }))
-            .await?;
+            Box::pin(self.run_steps(&step.else_, workflow_file_path, on_step)).await
         }
-
-        Ok(())
     }
 }

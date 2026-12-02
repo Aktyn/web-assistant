@@ -1,6 +1,10 @@
 mod common;
-mod tui;
-mod views;
+mod data;
+mod editor;
+mod manager;
+mod tree;
+mod ui;
 
 pub mod inline;
-pub use tui::render_tui;
+
+pub use manager::render_tui;

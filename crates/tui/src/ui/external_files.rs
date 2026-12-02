@@ -1,0 +1,58 @@
+use super::theme::{ACCENT, BORDER};
+use crate::manager::App;
+use ratatui::{
+    Frame,
+    layout::{Constraint, Layout, Rect},
+    style::{Color, Style},
+    text::{Line, Span, Text},
+    widgets::{Block, Paragraph, Wrap},
+};
+
+pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
+    let [list_area, content_area] =
+        Layout::horizontal([Constraint::Percentage(32), Constraint::Percentage(68)]).areas(area);
+    let lines = app.files.iter().enumerate().map(|(index, path)| {
+        let marker = if index == app.file_selected {
+            "› "
+        } else {
+            "  "
+        };
+        let style = if index == app.file_selected {
+            Style::default().fg(ACCENT).bold()
+        } else {
+            Style::default().fg(Color::White)
+        };
+        Line::from(Span::styled(
+            format!(
+                "{marker}{}",
+                path.strip_prefix(&app.config.workflows_directory)
+                    .unwrap_or(path)
+                    .display()
+            ),
+            style,
+        ))
+    });
+    frame.render_widget(
+        Paragraph::new(Text::from_iter(lines))
+            .block(
+                Block::bordered()
+                    .title(" External files · .js / .json / .jsonc ")
+                    .border_style(Style::default().fg(BORDER)),
+            )
+            .scroll((u16::try_from(app.file_scroll).unwrap_or(u16::MAX), 0)),
+        list_area,
+    );
+    let preview = app.file_preview.as_deref().unwrap_or(
+        "Open a file to edit JavaScript scripts or JSON data arrays. Ctrl+S saves changes.",
+    );
+    frame.render_widget(
+        Paragraph::new(preview)
+            .block(
+                Block::bordered()
+                    .title(" Preview ")
+                    .border_style(Style::default().fg(BORDER)),
+            )
+            .wrap(Wrap { trim: false }),
+        content_area,
+    );
+}

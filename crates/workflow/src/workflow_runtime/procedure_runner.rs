@@ -10,19 +10,15 @@ impl super::RunningWorkflow {
         &self,
         step: &step::RunProcedureStep,
         workflow_file_path: &Path,
-    ) -> Result<()> {
+        on_step: &mut impl FnMut(super::WorkflowUpdate) -> ControlFlow<()>,
+    ) -> Result<ControlFlow<()>> {
         if let Some(procedure) = self
             .data
             .procedures
             .iter()
             .find(|p| p.name == step.procedure)
         {
-            return Box::pin(
-                self.run_steps(&procedure.steps, workflow_file_path, &mut |_| {
-                    ControlFlow::Continue(())
-                }),
-            )
-            .await;
+            return Box::pin(self.run_steps(&procedure.steps, workflow_file_path, on_step)).await;
         }
 
         Err(anyhow::anyhow!(
@@ -63,7 +59,9 @@ mod tests {
             procedure: "nonexistent".to_string(),
         };
         let result = runner
-            .run_procedure(&step, Path::new("/tmp/test.json"))
+            .run_procedure(&step, Path::new("/tmp/test.json"), &mut |_| {
+                ControlFlow::Continue(())
+            })
             .await;
         assert!(result.is_err());
         let err = result.unwrap_err().to_string();
@@ -78,7 +76,9 @@ mod tests {
             procedure: "".to_string(),
         };
         let result = runner
-            .run_procedure(&step, Path::new("/tmp/test.json"))
+            .run_procedure(&step, Path::new("/tmp/test.json"), &mut |_| {
+                ControlFlow::Continue(())
+            })
             .await;
         assert!(result.is_err());
         assert!(
@@ -101,7 +101,9 @@ mod tests {
         };
         // Should succeed (empty steps list) even though we can't exercise browser steps
         let result = runner
-            .run_procedure(&step, Path::new("/tmp/test.json"))
+            .run_procedure(&step, Path::new("/tmp/test.json"), &mut |_| {
+                ControlFlow::Continue(())
+            })
             .await;
         assert!(result.is_ok());
     }
@@ -122,7 +124,9 @@ mod tests {
             procedure: "proc_b".to_string(),
         };
         let result = runner
-            .run_procedure(&step, Path::new("/tmp/test.json"))
+            .run_procedure(&step, Path::new("/tmp/test.json"), &mut |_| {
+                ControlFlow::Continue(())
+            })
             .await;
         assert!(result.is_ok());
     }
