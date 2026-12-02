@@ -6,6 +6,8 @@ use std::sync::{Arc, atomic::Ordering};
 use tokio::sync::mpsc;
 use workflow::{StepProgress, WorkflowState, WorkflowUpdate};
 
+use workflow::workflow_data::step;
+
 impl App {
     pub(super) async fn start_run(&mut self) -> Result<()> {
         if self
@@ -97,12 +99,15 @@ impl App {
                         match update.progress {
                             StepProgress::StepStarted { index } => {
                                 run.state = "Running".to_string();
-                                start_step(run, index, &update.step_label);
+                                start_step(run, index, &step_label(&update.step));
                             }
                             StepProgress::StepCompleted { index } => {
-                                run.current_step =
-                                    format!("Completed step {} · {}", index + 1, update.step_label);
-                                complete_step(run, index, &update.step_label);
+                                run.current_step = format!(
+                                    "Completed step {} · {}",
+                                    index + 1,
+                                    step_label(&update.step)
+                                );
+                                complete_step(run, index, &step_label(&update.step));
                             }
                         }
                         trim_events(&mut run.events);
@@ -141,6 +146,36 @@ impl App {
                 }
             }
         }
+    }
+}
+
+fn step_label(step: &step::WorkflowStepType) -> String {
+    match step {
+        step::WorkflowStepType::PageAction(action) => {
+            let action = match &action.action {
+                step::PageAction::Navigate(_) => "navigate",
+                step::PageAction::Input(_) => "input",
+                step::PageAction::Click(_) => "click",
+                step::PageAction::Evaluate(_) => "evaluate",
+            };
+            format!("page action · {action}")
+        }
+        step::WorkflowStepType::Agent(_) => "agent".to_string(),
+        step::WorkflowStepType::SystemAction(action) => {
+            let action = match &action.action {
+                step::SystemAction::Notify(_) => "notify",
+                step::SystemAction::OpenUrl(_) => "open URL",
+            };
+            format!("system action · {action}")
+        }
+        step::WorkflowStepType::Condition(_) => "condition".to_string(),
+        step::WorkflowStepType::ForEach(_) => "for-each".to_string(),
+        step::WorkflowStepType::RunProcedure(procedure) => {
+            format!("procedure · {}", procedure.procedure)
+        }
+        step::WorkflowStepType::UpdateContext(_) => "update context".to_string(),
+        step::WorkflowStepType::Wait(_) => "wait".to_string(),
+        step::WorkflowStepType::Abort(_) => "abort".to_string(),
     }
 }
 

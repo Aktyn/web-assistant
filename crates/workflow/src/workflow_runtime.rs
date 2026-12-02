@@ -27,10 +27,10 @@ pub enum StepProgress {
     StepCompleted { index: usize },
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct WorkflowUpdate {
     pub progress: StepProgress,
-    pub step_label: String,
+    pub step: step::WorkflowStepType,
     pub context: serde_json::Value,
 }
 
@@ -79,10 +79,9 @@ impl RunningWorkflow {
         on_step: &mut impl FnMut(WorkflowUpdate) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>> {
         for (index, step) in steps.iter().enumerate() {
-            let step_label = step_label(step);
             if on_step(WorkflowUpdate {
                 progress: StepProgress::StepStarted { index },
-                step_label: step_label.clone(),
+                step: step.clone(),
                 context: self.context_snapshot().await,
             })
             .is_break()
@@ -137,7 +136,7 @@ impl RunningWorkflow {
             }
             if on_step(WorkflowUpdate {
                 progress: StepProgress::StepCompleted { index },
-                step_label,
+                step: step.clone(),
                 context: self.context_snapshot().await,
             })
             .is_break()
@@ -151,37 +150,6 @@ impl RunningWorkflow {
 
     async fn context_snapshot(&self) -> serde_json::Value {
         self.context.lock().await.snapshot()
-    }
-}
-
-//TODO: belongs to the TUI crate
-fn step_label(step: &step::WorkflowStepType) -> String {
-    match step {
-        step::WorkflowStepType::PageAction(action) => {
-            let action = match &action.action {
-                step::PageAction::Navigate(_) => "navigate",
-                step::PageAction::Input(_) => "input",
-                step::PageAction::Click(_) => "click",
-                step::PageAction::Evaluate(_) => "evaluate",
-            };
-            format!("page action · {action}")
-        }
-        step::WorkflowStepType::Agent(_) => "agent".to_string(),
-        step::WorkflowStepType::SystemAction(action) => {
-            let action = match &action.action {
-                step::SystemAction::Notify(_) => "notify",
-                step::SystemAction::OpenUrl(_) => "open URL",
-            };
-            format!("system action · {action}")
-        }
-        step::WorkflowStepType::Condition(_) => "condition".to_string(),
-        step::WorkflowStepType::ForEach(_) => "for-each".to_string(),
-        step::WorkflowStepType::RunProcedure(procedure) => {
-            format!("procedure · {}", procedure.procedure)
-        }
-        step::WorkflowStepType::UpdateContext(_) => "update context".to_string(),
-        step::WorkflowStepType::Wait(_) => "wait".to_string(),
-        step::WorkflowStepType::Abort(_) => "abort".to_string(),
     }
 }
 
@@ -270,7 +238,6 @@ impl Workflow {
                 .await?;
             }
 
-            //TODO: this doesn't seem to be used anymore
             let mut tracking = |update: WorkflowUpdate| on_update(update);
             let result = running_workflow
                 .run_steps(
