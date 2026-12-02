@@ -189,7 +189,7 @@ impl App {
             }
             ConfirmAction::DiscardFile => {
                 self.open_file = None;
-                self.file_preview = None;
+                self.refresh_file_preview().await?;
                 self.set_status("Closed file without saving.");
             }
         }
@@ -328,15 +328,14 @@ impl App {
     }
 
     async fn handle_files_key(&mut self, key: KeyEvent) -> Result<()> {
+        let previous_selection = self.file_selected;
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => {
                 self.file_selected = self.file_selected.saturating_sub(1);
-                self.file_preview = None;
             }
             KeyCode::Down | KeyCode::Char('j') => {
                 self.file_selected =
                     (self.file_selected + 1).min(self.files.len().saturating_sub(1));
-                self.file_preview = None;
             }
             KeyCode::Char('e') => {
                 if let Err(error) = self.open_selected_file().await {
@@ -359,6 +358,9 @@ impl App {
             _ => {}
         }
         self.file_scroll = self.file_selected.saturating_sub(8);
+        if self.file_selected != previous_selection {
+            self.refresh_file_preview().await?;
+        }
         Ok(())
     }
 

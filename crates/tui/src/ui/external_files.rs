@@ -57,11 +57,22 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let preview = app.file_preview.as_deref().unwrap_or(
         "Open a file to edit JavaScript scripts or JSON data arrays. Ctrl+S saves changes.",
     );
+    let preview_title = app
+        .files
+        .get(app.file_selected)
+        .and_then(|path| path.file_name())
+        .map_or_else(
+            || " Preview ".to_string(),
+            |name| format!(" Preview · {} ", name.to_string_lossy()),
+        );
     frame.render_widget(
         Paragraph::new(preview)
             .block(
                 Block::bordered()
-                    .title(" Preview ")
+                    .title(truncate_to_width(
+                        &preview_title,
+                        content_area.width.saturating_sub(4),
+                    ))
                     .border_style(Style::default().fg(BORDER)),
             )
             .wrap(Wrap { trim: false }),

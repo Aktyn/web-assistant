@@ -174,6 +174,7 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &App) {
         ]))
         .block(
             Block::bordered()
+                .border_type(BorderType::Rounded)
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(BORDER)),
         ),

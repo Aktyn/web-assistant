@@ -332,6 +332,20 @@ impl App {
     pub(super) async fn reload_files(&mut self) -> Result<()> {
         self.files = data::load_external_files(&self.config.workflows_directory).await?;
         self.file_selected = self.file_selected.min(self.files.len().saturating_sub(1));
+        self.refresh_file_preview().await?;
+        Ok(())
+    }
+
+    pub(super) async fn refresh_file_preview(&mut self) -> Result<()> {
+        let Some(path) = self.files.get(self.file_selected) else {
+            self.file_preview = None;
+            return Ok(());
+        };
+        self.file_preview = None;
+        let content = tokio::fs::read_to_string(path)
+            .await
+            .with_context(|| format!("Cannot read {}", path.display()))?;
+        self.file_preview = Some(content);
         Ok(())
     }
 }
@@ -687,6 +701,29 @@ mod tests {
 
         assert!(app.workflows.is_empty());
         assert!(!workflow_path.exists());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn files_view_previews_the_selected_file_and_updates_on_navigation() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        tokio::fs::write(directory.path().join("a.js"), "first file contents").await?;
+        tokio::fs::write(directory.path().join("b.js"), "second file contents").await?;
+        let config = config::Config {
+            workflows_directory: directory.path().to_path_buf(),
+            ..Default::default()
+        };
+        let mut app = App::new(config).await?;
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE))
+            .await?;
+        assert_eq!(app.file_selected, 0);
+        assert_eq!(app.file_preview.as_deref(), Some("first file contents"));
+
+        app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+            .await?;
+        assert_eq!(app.file_selected, 1);
+        assert_eq!(app.file_preview.as_deref(), Some("second file contents"));
         Ok(())
     }
 
