@@ -43,6 +43,17 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
     }
 }
 
+pub(super) fn truncate_to_width(text: &str, width: u16) -> String {
+    let width = usize::from(width);
+    if width == 0 {
+        return String::new();
+    }
+    if text.chars().count() <= width {
+        return text.to_string();
+    }
+    utils::text::truncate_text(text, width, Some("…"))
+}
+
 fn terminal_is_too_small(area: Rect) -> bool {
     area.width < 80 || area.height < 24
 }
@@ -215,8 +226,9 @@ fn draw_resize_warning(frame: &mut Frame<'_>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{draw_resize_warning, terminal_is_too_small};
+    use super::{draw_resize_warning, terminal_is_too_small, truncate_to_width};
     use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+    use serde_json::json;
 
     #[test]
     fn terminal_size_warning_is_shown_below_minimum_dimensions() -> anyhow::Result<()> {
@@ -235,5 +247,33 @@ mod tests {
             .collect::<String>();
         assert!(rendered.contains("Terminal window is too small"));
         Ok(())
+    }
+
+    #[test]
+    fn long_read_only_text_is_truncated_to_available_character_width() {
+        assert_eq!(truncate_to_width("short", 8), "short");
+        assert_eq!(
+            truncate_to_width("a".repeat(40).as_str(), 12),
+            "aaaaaaaaaaa…"
+        );
+        assert_eq!(truncate_to_width("😀".repeat(10).as_str(), 5), "😀😀😀😀…");
+        assert_eq!(truncate_to_width("too long", 0), "");
+    }
+
+    #[test]
+    fn long_multiline_workflow_preview_stays_within_its_line_width() {
+        let rows = crate::tree::flatten(&json!({
+            "description": format!("{}\nsecond line", "long value ".repeat(20))
+        }));
+        let preview = &rows
+            .iter()
+            .find(|row| row.path.len() == 1 && row.path[0] == "description")
+            .expect("Description should appear in the workflow tree")
+            .preview;
+
+        assert!(preview.contains(" ↵ "));
+        let rendered = truncate_to_width(preview, 24);
+        assert_eq!(rendered.chars().count(), 24);
+        assert!(!rendered.contains('\n'));
     }
 }

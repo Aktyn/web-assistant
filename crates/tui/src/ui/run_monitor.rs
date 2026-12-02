@@ -26,51 +26,65 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let title = run.map_or("No workflow run", |run| run.name.as_str());
     let state = run.map_or("Idle", |run| run.state.as_str());
     let current = run.map_or("Run a selected workflow with r.", |run| {
-        run.current_step.as_str()
+        run.error.as_deref().unwrap_or(&run.current_step)
     });
+    let summary_width = summary_area.width.saturating_sub(2);
+    let title = super::truncate_to_width(title, summary_width);
+    let selected_workflow_width = summary_width.saturating_sub(
+        u16::try_from("Selected: ".chars().count() + state.chars().count() + 2).unwrap_or(u16::MAX),
+    );
     frame.render_widget(
         Paragraph::new(Text::from(vec![
             Line::from(vec![
                 Span::styled("Selected: ", Style::default().fg(MUTED)),
-                Span::styled(selected_workflow, Style::default().fg(ACCENT).bold()),
+                Span::styled(
+                    super::truncate_to_width(&selected_workflow, selected_workflow_width),
+                    Style::default().fg(ACCENT).bold(),
+                ),
                 Span::raw("  "),
                 Span::styled(state, Style::default().fg(ACCENT).bold()),
             ]),
-            Line::from(current),
+            Line::from(Span::styled(
+                super::truncate_to_width(current, summary_width),
+                Style::default().fg(if run.is_some_and(|run| run.error.is_some()) {
+                    Color::Red
+                } else {
+                    Color::White
+                }),
+            )),
         ]))
         .block(
             Block::bordered()
                 .title(format!(" Run progress · {title} "))
                 .border_style(Style::default().fg(BORDER)),
-        )
-        .wrap(Wrap { trim: false }),
+        ),
         summary_area,
     );
 
     let mut progress = Vec::new();
     if let Some(run) = run {
-        if let Some(error) = &run.error {
-            progress.push(Line::from(vec![
-                Span::styled("Error: ", Style::default().fg(Color::Red).bold()),
-                Span::styled(error.clone(), Style::default().fg(Color::Red)),
-            ]));
-        }
-        progress.extend(
-            run.events
-                .iter()
-                .rev()
-                .map(|event| Line::from(event.as_str())),
-        );
+        progress.extend(run.events.iter().map(|event| {
+            Line::from(Span::styled(
+                event.text.clone(),
+                Style::default().fg(if event.is_error {
+                    Color::Red
+                } else {
+                    Color::White
+                }),
+            ))
+        }));
     } else {
         progress.push(Line::from("Progress events will appear here."));
     }
+    let content_width = usize::from(progress_area.width.saturating_sub(2)).max(1);
+    let total_lines = visual_line_count(&progress, content_width);
+    let visible_lines = usize::from(progress_area.height.saturating_sub(2));
+    let scroll =
+        history_scroll_offset(total_lines, visible_lines, usize::from(app.progress_scroll));
     frame.render_widget(
         Paragraph::new(Text::from(progress))
-            .block(focused_block(
-                " Progress history · newest first ",
-                !app.context_focused,
-            ))
-            .scroll((app.progress_scroll, 0))
+            .block(focused_block(" Progress history ", !app.context_focused))
+            .scroll((u16::try_from(scroll).unwrap_or(u16::MAX), 0))
             .wrap(Wrap { trim: false }),
         progress_area,
     );
@@ -88,6 +102,20 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             .scroll((app.context_scroll, 0)),
         bottom,
     );
+}
+
+fn visual_line_count(lines: &[Line<'_>], width: usize) -> usize {
+    let width = width.max(1);
+    lines
+        .iter()
+        .map(|line| line.width().max(1).div_ceil(width))
+        .sum()
+}
+
+fn history_scroll_offset(total_lines: usize, visible_lines: usize, from_bottom: usize) -> usize {
+    total_lines
+        .saturating_sub(visible_lines)
+        .saturating_sub(from_bottom)
 }
 
 fn focused_block(title: &'static str, focused: bool) -> Block<'static> {
@@ -178,7 +206,8 @@ fn push_context_value(
 
 #[cfg(test)]
 mod tests {
-    use super::{ACCENT, Color, context_lines};
+    use super::{ACCENT, Color, context_lines, history_scroll_offset, visual_line_count};
+    use ratatui::text::Line;
     use serde_json::json;
 
     #[test]
@@ -201,5 +230,15 @@ mod tests {
         assert_eq!(name_line.spans[1].style.fg, Some(Color::White));
         assert_eq!(count_line.spans[0].content, "count: ");
         assert_eq!(count_line.spans[1].content, "3");
+    }
+
+    #[test]
+    fn long_progress_lines_wrap_and_auto_scroll_keeps_the_bottom_visible() {
+        let progress = vec![Line::from("short"), Line::from("a".repeat(35))];
+        let total_lines = visual_line_count(&progress, 10);
+        assert_eq!(total_lines, 5);
+        assert_eq!(history_scroll_offset(total_lines, 3, 0), 2);
+        assert_eq!(history_scroll_offset(total_lines, 3, 1), 1);
+        assert_eq!(history_scroll_offset(2, 5, 0), 0);
     }
 }

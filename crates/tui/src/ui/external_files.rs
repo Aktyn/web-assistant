@@ -1,4 +1,5 @@
 use super::theme::{ACCENT, BORDER};
+use super::truncate_to_width;
 use crate::manager::App;
 use ratatui::{
     Frame,
@@ -21,6 +22,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     ])
     .spacing(Spacing::Overlap(1))
     .areas(area);
+    let path_width = list_area.width.saturating_sub(4);
     let lines = app.files.iter().enumerate().map(|(index, path)| {
         let marker = if index == app.file_selected {
             "› "
@@ -32,13 +34,13 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         } else {
             Style::default().fg(Color::White)
         };
+        let relative_path = path
+            .strip_prefix(&app.config.workflows_directory)
+            .unwrap_or(path)
+            .display()
+            .to_string();
         Line::from(Span::styled(
-            format!(
-                "{marker}{}",
-                path.strip_prefix(&app.config.workflows_directory)
-                    .unwrap_or(path)
-                    .display()
-            ),
+            format!("{marker}{}", truncate_to_width(&relative_path, path_width)),
             style,
         ))
     });

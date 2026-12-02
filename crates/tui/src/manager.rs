@@ -84,13 +84,38 @@ pub(super) enum RunEvent {
     Finished(Result<bool, String>),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ProgressStep {
+    index: usize,
+    label: String,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct RunProgressEntry {
+    pub(super) text: String,
+    pub(super) is_error: bool,
+    step: Option<ProgressStep>,
+    in_progress: bool,
+}
+
+impl RunProgressEntry {
+    fn message(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            is_error: false,
+            step: None,
+            in_progress: false,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct RunState {
     pub(super) name: String,
     pub(super) current_step: String,
     pub(super) state: String,
     pub(super) context: Value,
-    pub(super) events: Vec<String>,
+    pub(super) events: Vec<RunProgressEntry>,
     pub(super) error: Option<String>,
 }
 
@@ -258,7 +283,9 @@ impl App {
             .workflows
             .iter()
             .filter(|entry| {
-                entry.dirty && replaced_path.is_none_or(|path| entry.path.as_deref() != Some(path))
+                entry.path.is_none()
+                    || (entry.dirty
+                        && replaced_path.is_none_or(|path| entry.path.as_deref() != Some(path)))
             })
             .cloned()
             .collect::<Vec<_>>();
@@ -543,6 +570,43 @@ mod tests {
                 .and_then(|document| document["steps"][0]["duration"].as_u64()),
             Some(25)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn undoing_back_to_saved_workflow_clears_modified_state() -> Result<()> {
+        let mut app = test_app();
+        let entry = &mut app.workflows[0];
+        entry.path = Some(PathBuf::from("saved.json"));
+        entry.baseline = entry.document.clone();
+        entry.dirty = false;
+        let name_path = vec!["name".to_string()];
+
+        app.set_workflow_field(&name_path, serde_json::json!("First edit"), "edited")?;
+        app.set_workflow_field(&name_path, serde_json::json!("Second edit"), "edited")?;
+        assert!(app.workflows[0].dirty);
+
+        app.undo_workflow_edit();
+        assert!(app.workflows[0].dirty);
+        app.undo_workflow_edit();
+        assert!(!app.workflows[0].dirty);
+
+        Ok(())
+    }
+
+    #[test]
+    fn undoing_a_new_draft_to_its_template_clears_modified_state() -> Result<()> {
+        let mut app = test_app();
+        let name_path = vec!["name".to_string()];
+
+        assert!(!app.workflows[0].dirty);
+        app.set_workflow_field(&name_path, serde_json::json!("Draft edit"), "edited")?;
+        assert!(app.workflows[0].dirty);
+
+        app.undo_workflow_edit();
+
+        assert!(!app.workflows[0].dirty);
+        assert_eq!(app.workflows[0].name(), "New workflow");
         Ok(())
     }
 

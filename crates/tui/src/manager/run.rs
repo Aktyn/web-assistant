@@ -1,4 +1,4 @@
-use super::{App, RunEvent, RunState};
+use super::{App, ProgressStep, RunEvent, RunProgressEntry, RunState};
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::ops::ControlFlow;
@@ -69,7 +69,7 @@ impl App {
             current_step: "Preparing workflow run…".to_string(),
             state: "Running".to_string(),
             context: Value::Object(serde_json::Map::new()),
-            events: vec!["Run started".to_string()],
+            events: vec![RunProgressEntry::message("Run started")],
             error: None,
         });
         self.progress_scroll = 0;
@@ -97,22 +97,12 @@ impl App {
                         match update.progress {
                             StepProgress::StepStarted { index } => {
                                 run.state = "Running".to_string();
-                                run.current_step =
-                                    format!("Starting step {} · {}", index + 1, update.step_label);
-                                run.events.push(format!(
-                                    "▶ Step {} started · {}",
-                                    index + 1,
-                                    update.step_label
-                                ));
+                                start_step(run, index, &update.step_label);
                             }
                             StepProgress::StepCompleted { index } => {
                                 run.current_step =
                                     format!("Completed step {} · {}", index + 1, update.step_label);
-                                run.events.push(format!(
-                                    "✓ Step {} completed · {}",
-                                    index + 1,
-                                    update.step_label
-                                ));
+                                complete_step(run, index, &update.step_label);
                             }
                         }
                         trim_events(&mut run.events);
@@ -123,18 +113,25 @@ impl App {
                         match result {
                             Ok(true) => {
                                 run.state = "Succeeded".to_string();
-                                run.events
-                                    .push("Workflow finished successfully".to_string());
+                                run.events.push(RunProgressEntry::message(
+                                    "Workflow finished successfully",
+                                ));
                             }
                             Ok(false) => {
                                 run.state = "Stopped".to_string();
-                                run.events
-                                    .push("Run stopped at a step boundary".to_string());
+                                finish_pending_step(run, "stopped", false);
+                                run.events.push(RunProgressEntry::message(
+                                    "Run stopped at a step boundary",
+                                ));
                             }
                             Err(error) => {
                                 run.state = "Failed".to_string();
                                 run.error = Some(error.clone());
-                                run.events.push(format!("Run failed: {error}"));
+                                finish_pending_step(run, "failed", true);
+                                let mut event =
+                                    RunProgressEntry::message(format!("Run failed: {error}"));
+                                event.is_error = true;
+                                run.events.push(event);
                             }
                         }
                         trim_events(&mut run.events);
@@ -144,19 +141,113 @@ impl App {
                 }
             }
         }
-        let maximum_scroll = self
-            .run
-            .as_ref()
-            .map_or(0, |run| run.events.len().saturating_sub(1));
-        self.progress_scroll = self
-            .progress_scroll
-            .min(u16::try_from(maximum_scroll).unwrap_or(u16::MAX));
     }
 }
 
-fn trim_events(events: &mut Vec<String>) {
+fn start_step(run: &mut RunState, index: usize, label: &str) {
+    run.current_step = format!("Step {} · {label}", index + 1);
+    run.events.push(RunProgressEntry {
+        text: format!("▶ Step {} · {label} (running)", index + 1),
+        is_error: false,
+        step: Some(ProgressStep {
+            index,
+            label: label.to_string(),
+        }),
+        in_progress: true,
+    });
+}
+
+fn complete_step(run: &mut RunState, index: usize, label: &str) {
+    let matching_event = run.events.iter_mut().rev().find(|event| {
+        event.in_progress
+            && event
+                .step
+                .as_ref()
+                .is_some_and(|step| step.index == index && step.label == label)
+    });
+    if let Some(event) = matching_event {
+        event.text = format!("✓ Step {} · {label}", index + 1);
+        event.in_progress = false;
+    } else {
+        run.events.push(RunProgressEntry::message(format!(
+            "✓ Step {} · {label}",
+            index + 1
+        )));
+    }
+}
+
+fn finish_pending_step(run: &mut RunState, result: &str, is_error: bool) {
+    if let Some(event) = run.events.iter_mut().rev().find(|event| event.in_progress) {
+        if let Some(step) = &event.step {
+            event.text = format!(
+                "{} Step {} · {} ({result})",
+                if is_error { "✗" } else { "■" },
+                step.index + 1,
+                step.label
+            );
+        }
+        event.in_progress = false;
+        event.is_error = is_error;
+    }
+}
+
+fn trim_events(events: &mut Vec<RunProgressEntry>) {
     if events.len() > 100 {
         let remove_count = events.len() - 100;
         events.drain(..remove_count);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RunProgressEntry, RunState, complete_step, start_step};
+    use serde_json::Value;
+
+    fn test_run() -> RunState {
+        RunState {
+            name: "Test".to_string(),
+            current_step: String::new(),
+            state: "Running".to_string(),
+            context: Value::Null,
+            events: Vec::new(),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn completing_a_step_updates_its_existing_history_line() {
+        let mut run = test_run();
+        start_step(&mut run, 0, "wait");
+        assert_eq!(run.events.len(), 1);
+        assert_eq!(run.events[0].text, "▶ Step 1 · wait (running)");
+
+        complete_step(&mut run, 0, "wait");
+
+        assert_eq!(run.events.len(), 1);
+        assert_eq!(run.events[0].text, "✓ Step 1 · wait");
+        assert!(!run.events[0].in_progress);
+    }
+
+    #[test]
+    fn nested_identical_steps_update_their_matching_pending_entries() {
+        let mut run = test_run();
+        start_step(&mut run, 0, "wait");
+        start_step(&mut run, 0, "wait");
+
+        complete_step(&mut run, 0, "wait");
+        assert_eq!(run.events[0].text, "▶ Step 1 · wait (running)");
+        assert_eq!(run.events[1].text, "✓ Step 1 · wait");
+        complete_step(&mut run, 0, "wait");
+
+        assert!(run.events.iter().all(|event| !event.in_progress));
+        assert_eq!(run.events.len(), 2);
+    }
+
+    #[test]
+    fn message_entries_are_not_marked_as_steps_or_errors() {
+        let event = RunProgressEntry::message("Run started");
+        assert!(event.step.is_none());
+        assert!(!event.in_progress);
+        assert!(!event.is_error);
     }
 }

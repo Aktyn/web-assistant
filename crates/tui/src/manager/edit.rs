@@ -513,5 +513,5 @@ pub(super) fn refresh_validation(entry: &mut crate::data::WorkflowEntry) {
             serde_json::from_value::<workflow::workflow_data::WorkflowData>(document.clone()).err()
         })
         .map(|error| error.to_string());
-    entry.dirty = true;
+    entry.dirty = entry.document.as_ref() != entry.baseline.as_ref();
 }

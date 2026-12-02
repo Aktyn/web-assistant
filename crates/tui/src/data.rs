@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 pub(crate) struct WorkflowEntry {
     pub(crate) path: Option<PathBuf>,
     pub(crate) document: Option<Value>,
+    pub(crate) baseline: Option<Value>,
     pub(crate) error: Option<String>,
     pub(crate) dirty: bool,
 }
@@ -27,17 +28,19 @@ impl WorkflowEntry {
     }
 
     pub(crate) fn draft() -> Self {
+        let document = json!({
+            "name": "New workflow",
+            "description": null,
+            "procedures": [],
+            "steps": [],
+            "networkConnectionTimeout": 600
+        });
         Self {
             path: None,
-            document: Some(json!({
-                "name": "New workflow",
-                "description": null,
-                "procedures": [],
-                "steps": [],
-                "networkConnectionTimeout": 600
-            })),
+            document: Some(document.clone()),
+            baseline: Some(document),
             error: None,
-            dirty: true,
+            dirty: false,
         }
     }
 }
@@ -71,6 +74,7 @@ pub(crate) async fn load_workflows(directory: &Path) -> Result<Vec<WorkflowEntry
                 workflows.push(WorkflowEntry {
                     path: Some(path),
                     document: None,
+                    baseline: None,
                     error: Some(format!("Cannot read file: {error}")),
                     dirty: false,
                 });
@@ -90,6 +94,7 @@ pub(crate) async fn load_workflows(directory: &Path) -> Result<Vec<WorkflowEntry
                 }
                 workflows.push(WorkflowEntry {
                     path: Some(path),
+                    baseline: Some(document.clone()),
                     document: Some(document),
                     error,
                     dirty: false,
@@ -98,6 +103,7 @@ pub(crate) async fn load_workflows(directory: &Path) -> Result<Vec<WorkflowEntry
             Err(error) => workflows.push(WorkflowEntry {
                 path: Some(path),
                 document: None,
+                baseline: None,
                 error: Some(error.to_string()),
                 dirty: false,
             }),
@@ -131,6 +137,7 @@ pub(crate) async fn save_workflow(directory: &Path, entry: &mut WorkflowEntry) -
     entry.path = Some(path.clone());
     entry.error = None;
     entry.dirty = false;
+    entry.baseline.clone_from(&entry.document);
     Ok(path)
 }
 

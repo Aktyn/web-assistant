@@ -397,11 +397,16 @@ impl App {
                 self.context_scroll = self.context_scroll.saturating_add(1);
             }
             KeyCode::Up => {
-                let event_count = self.run.as_ref().map_or(0, |run| run.events.len());
+                let maximum_offset = self.run.as_ref().map_or(0, |run| {
+                    run.events
+                        .iter()
+                        .map(|event| event.text.chars().count())
+                        .sum()
+                });
                 self.progress_scroll = self
                     .progress_scroll
                     .saturating_add(1)
-                    .min(u16::try_from(event_count.saturating_sub(1)).unwrap_or(u16::MAX));
+                    .min(u16::try_from(maximum_offset).unwrap_or(u16::MAX));
             }
             KeyCode::Down => self.progress_scroll = self.progress_scroll.saturating_sub(1),
             _ => {}
