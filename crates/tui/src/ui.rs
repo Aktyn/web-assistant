@@ -10,7 +10,7 @@ use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span, Text},
-    widgets::{Block, Borders, Clear, Paragraph, Tabs},
+    widgets::{Block, BorderType, Borders, Clear, Paragraph, Tabs},
 };
 use theme::{ACCENT, BORDER, MUTED};
 
@@ -48,20 +48,6 @@ fn terminal_is_too_small(area: Rect) -> bool {
 }
 
 fn draw_header(frame: &mut Frame<'_>, area: Rect, app: &App) {
-    frame.render_widget(
-        Block::bordered().border_style(Style::default().fg(BORDER)),
-        area,
-    );
-    let [title, tabs] = Layout::horizontal([Constraint::Fill(1), Constraint::Length(43)])
-        .areas(area.inner(ratatui::layout::Margin::new(1, 0)));
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(" Workflow Studio ", Style::default().fg(ACCENT).bold()),
-            Span::styled("· ", Style::default().fg(MUTED)),
-            Span::raw(app.config.workflows_directory.display().to_string()),
-        ])),
-        title,
-    );
     let selected_tab = match app.screen {
         Screen::Workflows => 0,
         Screen::Files => 1,
@@ -70,7 +56,12 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, app: &App) {
     frame.render_widget(
         Tabs::new(["Workflows [w]", "Files [f]", "Monitor [m]"])
             .select(selected_tab)
-            .divider(" ")
+            .divider(" | ")
+            .block(
+                Block::bordered()
+                    .border_type(BorderType::Rounded)
+                    .border_style(Style::default().fg(BORDER)),
+            )
             .highlight_style(
                 Style::default()
                     .fg(Color::Black)
@@ -78,13 +69,15 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, app: &App) {
                     .add_modifier(Modifier::BOLD),
             )
             .style(Style::default().fg(MUTED)),
-        tabs,
+        // area.resize(Size::new(area.width - 1, area.height)),
+        area,
     );
 }
 
 fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let mut first_line = Vec::new();
     let mut second_line = Vec::new();
+
     match app.screen {
         Screen::Workflows if app.workflow_editing => {
             let has_rows = !app.tree_rows().is_empty();
@@ -154,6 +147,7 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &App) {
             push_hint(&mut first_line, "q", "quit", true);
         }
     }
+
     frame.render_widget(
         Paragraph::new(Text::from(vec![
             Line::from(first_line),

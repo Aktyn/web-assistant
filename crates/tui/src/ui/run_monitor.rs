@@ -11,7 +11,7 @@ use serde_json::Value;
 use std::fmt::Write as _;
 
 pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
-    let [top, bottom] = Layout::vertical([Constraint::Percentage(42), Constraint::Percentage(58)])
+    let [top, bottom] = Layout::vertical([Constraint::Fill(1), Constraint::Length(16)])
         .spacing(Spacing::Overlap(1))
         .areas(area);
     let [summary_area, progress_area] =

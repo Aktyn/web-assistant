@@ -2,15 +2,25 @@ use super::theme::{ACCENT, BORDER};
 use crate::manager::App;
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Rect},
+    layout::{Constraint, Layout, Rect, Spacing},
     style::{Color, Style},
     text::{Line, Span, Text},
     widgets::{Block, Paragraph, Wrap},
 };
 
 pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
-    let [list_area, content_area] =
-        Layout::horizontal([Constraint::Percentage(32), Constraint::Percentage(68)]).areas(area);
+    let title_content = Line::from(" External files · .js / .json / .jsonc ");
+
+    let [list_area, content_area] = Layout::horizontal([
+        Constraint::Length(
+            u16::try_from(title_content.width())
+                .unwrap_or(u16::MAX)
+                .saturating_add(2),
+        ),
+        Constraint::Fill(1),
+    ])
+    .spacing(Spacing::Overlap(1))
+    .areas(area);
     let lines = app.files.iter().enumerate().map(|(index, path)| {
         let marker = if index == app.file_selected {
             "› "
@@ -36,7 +46,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         Paragraph::new(Text::from_iter(lines))
             .block(
                 Block::bordered()
-                    .title(" External files · .js / .json / .jsonc ")
+                    .title(title_content)
                     .border_style(Style::default().fg(BORDER)),
             )
             .scroll((u16::try_from(app.file_scroll).unwrap_or(u16::MAX), 0)),

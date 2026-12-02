@@ -10,10 +10,20 @@ use ratatui::{
 };
 
 pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
-    let [list_area, detail_area] =
-        Layout::horizontal([Constraint::Percentage(32), Constraint::Percentage(68)])
-            .spacing(Spacing::Overlap(1))
-            .areas(area);
+    let longest_workflow_name = app
+        .workflows
+        .iter()
+        .map(|entry| entry.name().len())
+        .max()
+        .unwrap_or(0);
+    let sidebar_width = longest_workflow_name.saturating_add(8).clamp(16, 32);
+
+    let [list_area, detail_area] = Layout::horizontal([
+        Constraint::Length(sidebar_width.try_into().unwrap_or(u16::MAX)),
+        Constraint::Fill(1),
+    ])
+    .spacing(Spacing::Overlap(1))
+    .areas(area);
     if app.workflow_editing {
         draw_workflow_list(frame, list_area, app);
         draw_workflow_detail(frame, detail_area, app);
