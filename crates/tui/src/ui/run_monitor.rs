@@ -214,9 +214,9 @@ fn push_context_value(
 
 #[cfg(test)]
 mod tests {
-    use super::{Color, context_lines, history_scroll_offset, visual_line_count};
+    use super::{context_lines, history_scroll_offset, visual_line_count};
     use crate::ui::palette::get;
-    use ratatui::text::Line;
+    use ratatui::{style::Color, text::Line};
     use serde_json::json;
 
     #[test]

@@ -361,7 +361,13 @@ mod tests {
         let mut updates = Vec::new();
         let result = runner
             .run_steps(&steps, Path::new("/tmp/nested.json"), &mut |update| {
-                updates.push((update.step_label, update.progress));
+                // Match on step type to verify the expected sequence
+                let label = match &update.step {
+                    step::WorkflowStepType::RunProcedure(p) => format!("procedure · {}", p.procedure),
+                    step::WorkflowStepType::Wait(_) => "wait".to_string(),
+                    _ => "unknown".to_string(),
+                };
+                updates.push((label, update.progress));
                 ControlFlow::Continue(())
             })
             .await;

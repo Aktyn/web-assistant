@@ -160,7 +160,7 @@ fn to_u16(value: usize) -> u16 {
 
 #[cfg(test)]
 mod tests {
-    use super::{POPUP_BACKGROUND, cursor_position, draw_dialog};
+    use super::{popup_background, cursor_position, draw_dialog};
     use crate::{editor::TextArea, manager::Dialog};
     use ratatui::{
         Terminal,
@@ -199,7 +199,7 @@ mod tests {
             .buffer()
             .cell((40, 12))
             .ok_or_else(|| anyhow::anyhow!("Popup center is outside the terminal buffer"))?;
-        assert_eq!(cell.bg, POPUP_BACKGROUND);
+        assert_eq!(cell.bg, popup_background());
         Ok(())
     }
 }

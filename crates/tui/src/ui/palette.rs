@@ -234,6 +234,7 @@ mod tests {
             accent: Some("#0000ff".to_string()),
             disabled: Some("#aaaaaa".to_string()),
             error_foreground: Some("#bb0000".to_string()),
+            warning_foreground: Some("#ff8800".to_string()),
             success_foreground: Some("#00bb00".to_string()),
         };
         let palette = TuiPalette::from_config(&config);
@@ -312,6 +313,7 @@ mod tests {
             accent: Some("#0000ff".to_string()),
             disabled: Some("#aaaaaa".to_string()),
             error_foreground: Some("#bb0000".to_string()),
+            warning_foreground: Some("#ff8800".to_string()),
             success_foreground: Some("#00bb00".to_string()),
         };
         let palette = TuiPalette::from_config(&config);
