@@ -154,6 +154,7 @@ impl App {
                     self.set_status("Draft discarded.");
                 }
             }
+            ConfirmAction::ResetWorkflow(index) => self.reset_workflow(index)?,
             ConfirmAction::RemoveArrayItem(path) => {
                 self.remember_workflow();
                 let entry = self
@@ -170,6 +171,7 @@ impl App {
                     bail!("Could not remove selected workflow field");
                 }
                 super::edit::refresh_validation(entry);
+                self.collapsed_tree_paths.clear();
                 self.select_tree_row(self.tree_selected.saturating_sub(1));
                 self.set_status("Workflow item removed. Save to persist the workflow.");
             }
@@ -203,6 +205,9 @@ impl App {
             }
             return Ok(());
         }
+        if self.handle_workflow_edit_shortcut(key) {
+            return Ok(());
+        }
         match key.code {
             KeyCode::Up if self.workflow_editing && key.modifiers.contains(KeyModifiers::ALT) => {
                 self.move_selected_array_item(-1)?;
@@ -218,24 +223,14 @@ impl App {
                 self.select_tree_row(self.tree_selected.saturating_add(1));
                 self.show_selected_field_hint();
             }
-            KeyCode::Up | KeyCode::Char('k') => {
-                self.workflow_selected = self.workflow_selected.saturating_sub(1);
-                self.tree_selected = 0;
-                self.tree_scroll = 0;
-                self.workflow_undo.clear();
-            }
-            KeyCode::Down | KeyCode::Char('j') => {
-                self.workflow_selected =
-                    (self.workflow_selected + 1).min(self.workflows.len().saturating_sub(1));
-                self.tree_selected = 0;
-                self.tree_scroll = 0;
-                self.workflow_undo.clear();
-            }
+            KeyCode::Up | KeyCode::Char('k') => self.select_workflow(-1),
+            KeyCode::Down | KeyCode::Char('j') => self.select_workflow(1),
             KeyCode::Char('n') if !self.workflow_editing => {
                 self.workflows.push(crate::data::WorkflowEntry::draft());
                 self.workflow_selected = self.workflows.len().saturating_sub(1);
                 self.workflow_editing = true;
                 self.workflow_undo.clear();
+                self.collapsed_tree_paths.clear();
                 self.tree_selected = self
                     .tree_rows()
                     .iter()
@@ -256,6 +251,7 @@ impl App {
             }
             KeyCode::Esc if self.workflow_editing => {
                 self.workflow_editing = false;
+                self.collapsed_tree_paths.clear();
                 self.set_status("Workflow view.");
             }
             KeyCode::Char('a') if self.workflow_editing => self.add_to_selected_node()?,
@@ -292,6 +288,42 @@ impl App {
         }
         self.workflow_scroll = self.workflow_selected.saturating_sub(8);
         Ok(())
+    }
+
+    fn handle_workflow_edit_shortcut(&mut self, key: KeyEvent) -> bool {
+        if !self.workflow_editing {
+            return false;
+        }
+        match key.code {
+            KeyCode::Char('c') => {
+                self.toggle_selected_collapse();
+                true
+            }
+            KeyCode::Char('R') => {
+                if self.can_reset_workflow()
+                    && let Some(entry) = self.workflows.get(self.workflow_selected)
+                {
+                    self.dialog = Some(Dialog::Confirm {
+                        message: format!("Discard all edits to {}?", entry.name()),
+                        action: ConfirmAction::ResetWorkflow(self.workflow_selected),
+                    });
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn select_workflow(&mut self, offset: isize) {
+        self.workflow_selected = self
+            .workflow_selected
+            .checked_add_signed(offset)
+            .unwrap_or(0)
+            .min(self.workflows.len().saturating_sub(1));
+        self.tree_selected = 0;
+        self.tree_scroll = 0;
+        self.workflow_undo.clear();
+        self.collapsed_tree_paths.clear();
     }
 
     fn delete_selected_workflow_item(&mut self) -> Result<()> {
@@ -332,13 +364,8 @@ impl App {
     async fn handle_files_key(&mut self, key: KeyEvent) -> Result<()> {
         let previous_selection = self.file_selected;
         match key.code {
-            KeyCode::Up | KeyCode::Char('k') => {
-                self.file_selected = self.file_selected.saturating_sub(1);
-            }
-            KeyCode::Down | KeyCode::Char('j') => {
-                self.file_selected =
-                    (self.file_selected + 1).min(self.files.len().saturating_sub(1));
-            }
+            KeyCode::Up | KeyCode::Char('k') => self.move_file_selection(-1),
+            KeyCode::Down | KeyCode::Char('j') => self.move_file_selection(1),
             KeyCode::Char('e') => {
                 if let Err(error) = self.open_selected_file().await {
                     self.set_error(format!("{error:#}"));
@@ -359,11 +386,35 @@ impl App {
             }
             _ => {}
         }
-        self.file_scroll = self.file_selected.saturating_sub(8);
+        let selected_row = self
+            .external_file_rows()
+            .iter()
+            .position(|row| row.file_index == Some(self.file_selected))
+            .unwrap_or(0);
+        self.file_scroll = selected_row.saturating_sub(8);
         if self.file_selected != previous_selection {
             self.refresh_file_preview().await?;
         }
         Ok(())
+    }
+
+    fn move_file_selection(&mut self, offset: isize) {
+        let file_indexes = self
+            .external_file_rows()
+            .iter()
+            .filter_map(|row| row.file_index)
+            .collect::<Vec<_>>();
+        let Some(position) = file_indexes
+            .iter()
+            .position(|index| *index == self.file_selected)
+        else {
+            return;
+        };
+        let selected = position
+            .checked_add_signed(offset)
+            .unwrap_or(0)
+            .min(file_indexes.len().saturating_sub(1));
+        self.file_selected = file_indexes[selected];
     }
 
     async fn handle_monitor_key(&mut self, key: KeyEvent) -> Result<()> {

@@ -95,6 +95,12 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &App) {
             push_hint(&mut first_line, "a", "add", has_rows);
             push_hint(&mut first_line, "d", "null", has_rows);
             push_hint(&mut first_line, "t", "type", has_rows);
+            push_hint(
+                &mut first_line,
+                "c",
+                app.selected_collapse_action(),
+                app.can_toggle_selected_collapse(),
+            );
             push_hint(&mut second_line, "u", "undo", !app.workflow_undo.is_empty());
             push_hint(
                 &mut second_line,
@@ -109,6 +115,7 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &App) {
                 app.can_move_selected_item(1),
             );
             push_hint(&mut second_line, "Ctrl+S", "save", true);
+            push_hint(&mut second_line, "R", "reset", app.can_reset_workflow());
             push_hint(&mut second_line, "Esc", "exit", true);
         }
         Screen::Workflows => {
@@ -248,8 +255,7 @@ fn draw_resize_warning(frame: &mut Frame<'_>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{draw_resize_warning, terminal_is_too_small};
-    use common::truncate_to_width;
+    use super::{common::truncate_to_width, draw_resize_warning, terminal_is_too_small};
     use ratatui::{Terminal, backend::TestBackend, layout::Rect};
     use serde_json::json;
 

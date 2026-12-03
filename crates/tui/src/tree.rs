@@ -1,4 +1,8 @@
 use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::{Component, Path},
+};
 
 #[derive(Debug, Clone)]
 pub(crate) struct TreeRow {
@@ -7,24 +11,66 @@ pub(crate) struct TreeRow {
     pub(crate) preview: String,
     pub(crate) depth: usize,
     pub(crate) is_container: bool,
+    pub(crate) is_collapsed: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ExternalFileRow {
+    pub(crate) prefix: String,
+    pub(crate) label: String,
+    pub(crate) file_index: Option<usize>,
+    pub(crate) is_directory: bool,
+}
+
+#[derive(Default)]
+struct ExternalFileNode {
+    children: BTreeMap<String, Self>,
+    file_index: Option<usize>,
+}
+
+#[cfg(test)]
 pub(crate) fn flatten(value: &Value) -> Vec<TreeRow> {
+    flatten_collapsed(value, &HashSet::new())
+}
+
+pub(crate) fn flatten_collapsed(
+    value: &Value,
+    collapsed_paths: &HashSet<Vec<String>>,
+) -> Vec<TreeRow> {
     let mut rows = Vec::new();
     if let Value::Object(object) = value {
-        for (key, child) in object {
+        for key in ordered_object_keys(object) {
+            let child = &object[&key];
             flatten_node(
                 child,
-                std::slice::from_ref(key),
-                &humanize_label(key),
+                std::slice::from_ref(&key),
+                &humanize_label(&key),
                 0,
+                collapsed_paths,
                 &mut rows,
             );
         }
     } else {
-        flatten_node(value, &[], "Workflow", 0, &mut rows);
+        flatten_node(value, &[], "Workflow", 0, collapsed_paths, &mut rows);
     }
     rows
+}
+
+fn ordered_object_keys(object: &serde_json::Map<String, Value>) -> Vec<String> {
+    let mut keys = object.keys().cloned().collect::<Vec<_>>();
+    keys.sort_by_key(|key| {
+        if key == "type" {
+            0
+        } else if object
+            .get(key)
+            .is_some_and(|value| value.is_object() || value.is_array())
+        {
+            2
+        } else {
+            1
+        }
+    });
+    keys
 }
 
 fn flatten_node(
@@ -32,6 +78,7 @@ fn flatten_node(
     path: &[String],
     label: &str,
     depth: usize,
+    collapsed_paths: &HashSet<Vec<String>>,
     rows: &mut Vec<TreeRow>,
 ) {
     if rows.len() >= 500 || depth > 30 {
@@ -44,20 +91,34 @@ fn flatten_node(
         Value::String(string) => string.replace('\n', " ↵ "),
         _ => value.to_string(),
     };
+    let is_collapsed = is_container && collapsed_paths.contains(path);
     rows.push(TreeRow {
         path: path.to_vec(),
         label: label.to_string(),
         preview,
         depth,
         is_container,
+        is_collapsed,
     });
+
+    if is_collapsed {
+        return;
+    }
 
     match value {
         Value::Object(object) => {
-            for (key, child) in object {
+            for key in ordered_object_keys(object) {
+                let child = &object[&key];
                 let mut child_path = path.to_vec();
                 child_path.push(key.clone());
-                flatten_node(child, &child_path, &humanize_label(key), depth + 1, rows);
+                flatten_node(
+                    child,
+                    &child_path,
+                    &humanize_label(&key),
+                    depth + 1,
+                    collapsed_paths,
+                    rows,
+                );
             }
         }
         Value::Array(array) => {
@@ -65,10 +126,83 @@ fn flatten_node(
                 let key = index.to_string();
                 let mut child_path = path.to_vec();
                 child_path.push(key.clone());
-                flatten_node(child, &child_path, &format!("[{index}]"), depth + 1, rows);
+                flatten_node(
+                    child,
+                    &child_path,
+                    &format!("[{index}]"),
+                    depth + 1,
+                    collapsed_paths,
+                    rows,
+                );
             }
         }
         _ => {}
+    }
+}
+
+pub(crate) fn external_file_rows(
+    files: &[std::path::PathBuf],
+    workflows_directory: &Path,
+) -> Vec<ExternalFileRow> {
+    let mut root = ExternalFileNode::default();
+    for (file_index, file) in files.iter().enumerate() {
+        let relative = file.strip_prefix(workflows_directory).unwrap_or(file);
+        let parts = relative
+            .components()
+            .filter_map(|component| match component {
+                Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let mut node = &mut root;
+        for part in parts {
+            node = node.children.entry(part).or_default();
+        }
+        node.file_index = Some(file_index);
+    }
+
+    let root_label = workflows_directory.file_name().map_or_else(
+        || "./workflows".to_string(),
+        |name| format!("./{}", name.to_string_lossy()),
+    );
+    let mut rows = vec![ExternalFileRow {
+        prefix: String::new(),
+        label: root_label,
+        file_index: None,
+        is_directory: true,
+    }];
+    append_external_file_rows(&root, "  ", &mut rows);
+    rows
+}
+
+fn append_external_file_rows(
+    node: &ExternalFileNode,
+    parent_prefix: &str,
+    rows: &mut Vec<ExternalFileRow>,
+) {
+    let mut children = node.children.iter().collect::<Vec<_>>();
+    children.sort_by(|(left_label, left), (right_label, right)| {
+        let left_is_directory = !left.children.is_empty();
+        let right_is_directory = !right.children.is_empty();
+        left_is_directory
+            .cmp(&right_is_directory)
+            .then_with(|| left_label.cmp(right_label))
+    });
+    let child_count = children.len();
+    for (index, (label, child)) in children.into_iter().enumerate() {
+        let is_last = index + 1 == child_count;
+        let connector = if is_last { "└─ " } else { "├─ " };
+        let is_directory = !child.children.is_empty();
+        rows.push(ExternalFileRow {
+            prefix: format!("{parent_prefix}{connector}"),
+            label: label.clone(),
+            file_index: child.file_index,
+            is_directory,
+        });
+        if is_directory {
+            let child_prefix = if is_last { "   " } else { "│  " };
+            append_external_file_rows(child, &format!("{parent_prefix}{child_prefix}"), rows);
+        }
     }
 }
 
@@ -380,9 +514,11 @@ pub(crate) fn variant_templates(
 #[cfg(test)]
 mod tests {
     use super::{
-        append_at_path, flatten, get_at_path, move_array_item_at_path, remove_array_item_at_path,
+        append_at_path, external_file_rows, flatten, flatten_collapsed, get_at_path,
+        move_array_item_at_path, remove_array_item_at_path,
     };
     use serde_json::json;
+    use std::{collections::HashSet, path::PathBuf};
 
     #[test]
     fn flattens_nested_workflow_fields_with_paths() {
@@ -429,5 +565,69 @@ mod tests {
             move_array_item_at_path(&mut value, &["steps".into(), "0".into()], -1),
             None
         );
+    }
+
+    #[test]
+    fn workflow_type_is_first_and_nested_values_are_last() {
+        let value = json!({
+            "steps": [{
+                "action": {"type":"navigate","url":"/"},
+                "pageIndex": 0,
+                "type": "page-action"
+            }]
+        });
+        let rows = flatten(&value);
+        let root_children = rows
+            .iter()
+            .filter(|row| row.path.len() == 3 && row.path[..2] == ["steps", "0"])
+            .map(|row| row.path[2].as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(root_children, ["type", "pageIndex", "action"]);
+    }
+
+    #[test]
+    fn collapsing_an_array_hides_its_descendants_until_expanded() {
+        let value = json!({"steps":[{"type":"wait","duration":10}]});
+        let collapsed_path = vec!["steps".to_string()];
+        let collapsed = HashSet::from([collapsed_path.clone()]);
+        let rows = flatten_collapsed(&value, &collapsed);
+
+        assert!(
+            rows.iter()
+                .any(|row| row.path == collapsed_path && row.is_collapsed)
+        );
+        assert!(!rows.iter().any(|row| row.path == ["steps", "0"]));
+        assert!(
+            flatten_collapsed(&value, &HashSet::new())
+                .iter()
+                .any(|row| row.path == ["steps", "0", "duration"])
+        );
+    }
+
+    #[test]
+    fn external_files_are_grouped_as_a_directory_tree() {
+        let root = PathBuf::from("workflows");
+        let files = vec![
+            root.join("scripts").join("task.js"),
+            root.join("scripts").join("nested").join("shared.js"),
+            root.join("data.json"),
+        ];
+        let rows = external_file_rows(&files, &root);
+
+        assert_eq!(
+            rows.iter()
+                .map(|row| (row.label.as_str(), row.file_index, row.is_directory))
+                .collect::<Vec<_>>(),
+            [
+                ("./workflows", None, true),
+                ("data.json", Some(2), false),
+                ("scripts", None, true),
+                ("task.js", Some(0), false),
+                ("nested", None, true),
+                ("shared.js", Some(1), false),
+            ]
+        );
+        assert_eq!(rows[1].prefix, "  ├─ ");
+        assert_eq!(rows[4].prefix, "     └─ ");
     }
 }

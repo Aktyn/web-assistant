@@ -22,29 +22,26 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     .spacing(Spacing::Overlap(1))
     .areas(area);
     let path_width = list_area.width.saturating_sub(4);
-    let lines = app.files.iter().enumerate().map(|(index, path)| {
-        let marker = if index == app.file_selected {
-            "› "
-        } else {
-            "  "
-        };
-        let style = if index == app.file_selected {
+    let rows = app.external_file_rows();
+    let lines = rows.iter().map(|row| {
+        let is_selected = row.file_index == Some(app.file_selected);
+        let marker = if is_selected { "› " } else { "  " };
+        let prefix_width = u16::try_from(row.prefix.chars().count()).unwrap_or(u16::MAX);
+        let label_width = path_width.saturating_sub(prefix_width.saturating_add(2));
+        let label = common::truncate_to_width(&row.label, label_width);
+        let prefix_style = palette.style.fg(palette.muted_foreground);
+        let label_style = if is_selected {
             palette.style.fg(palette.accent).bold()
+        } else if row.is_directory {
+            palette.style.fg(palette.foreground).bold()
         } else {
             palette.style
         };
-        let relative_path = path
-            .strip_prefix(&app.config.workflows_directory)
-            .unwrap_or(path)
-            .display()
-            .to_string();
-        Line::from(Span::styled(
-            format!(
-                "{marker}{}",
-                common::truncate_to_width(&relative_path, path_width)
-            ),
-            style,
-        ))
+        Line::from(vec![
+            Span::raw(marker),
+            Span::styled(row.prefix.as_str(), prefix_style),
+            Span::styled(label, label_style),
+        ])
     });
     frame.render_widget(
         Paragraph::new(Text::from_iter(lines))

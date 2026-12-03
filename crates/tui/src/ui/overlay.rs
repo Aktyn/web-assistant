@@ -25,11 +25,16 @@ fn popup_background() -> Color {
 
 pub(super) fn draw_dialog(frame: &mut Frame<'_>, dialog: &Dialog) {
     let area = centered(frame.area(), 76, 80);
-    frame.render_widget(Clear, area);
-
     let palette = ui::palette();
 
-    frame.render_widget(Block::default().style(palette.background_style), area);
+    if !matches!(dialog, Dialog::Confirm { .. }) {
+        frame.render_widget(Clear, area);
+        frame.render_widget(
+            Block::default().style(palette.style.bg(popup_background())),
+            area,
+        );
+    }
+
     match dialog {
         Dialog::Text {
             title,
@@ -98,13 +103,12 @@ pub(super) fn draw_dialog(frame: &mut Frame<'_>, dialog: &Dialog) {
                         .style(palette.background_style),
                 );
             let lines_count = paragraph.line_count(area.width - 2);
-            frame.render_widget(
-                paragraph,
-                area.resize(Size::new(
-                    area.width,
-                    u16::try_from(lines_count).unwrap_or(u16::MAX),
-                )),
-            );
+            let resized_area = area.resize(Size::new(
+                area.width,
+                u16::try_from(lines_count).unwrap_or(u16::MAX),
+            ));
+            frame.render_widget(Clear, resized_area);
+            frame.render_widget(paragraph, resized_area);
         }
     }
 }
@@ -171,13 +175,7 @@ fn to_u16(value: usize) -> u16 {
 mod tests {
     use super::{cursor_position, draw_dialog, popup_background};
     use crate::{editor::TextArea, manager::Dialog};
-    use ratatui::{
-        Terminal,
-        backend::TestBackend,
-        layout::Rect,
-        style::{Color, Style},
-        widgets::Block,
-    };
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect, widgets::Block};
 
     #[test]
     fn cursor_is_placed_on_the_active_multiline_row() {

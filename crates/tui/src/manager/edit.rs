@@ -402,11 +402,18 @@ impl App {
             .iter()
             .position(|file| file == &path)
             .unwrap_or(0);
+        self.file_scroll = self
+            .external_file_rows()
+            .iter()
+            .position(|row| row.file_index == Some(self.file_selected))
+            .unwrap_or(0)
+            .saturating_sub(8);
         self.set_status(format!("Created {}", path.display()));
         self.open_selected_file().await
     }
 
     pub(super) fn commit_template(&mut self, commit: TemplateCommit, value: Value) -> Result<()> {
+        let replaced_variant = matches!(&commit, TemplateCommit::ReplaceVariant(_));
         self.remember_workflow();
         let entry = self
             .workflows
@@ -435,6 +442,9 @@ impl App {
             }
         };
         refresh_validation(entry);
+        if replaced_variant {
+            self.collapsed_tree_paths.clear();
+        }
         self.set_status(status);
         self.workflow_editing = true;
         Ok(())
@@ -470,6 +480,29 @@ impl App {
             .min(self.tree_rows().len().saturating_sub(1));
         self.select_tree_row(selected);
         self.set_status("Last workflow edit undone.");
+    }
+
+    pub(super) fn reset_workflow(&mut self, index: usize) -> Result<()> {
+        let entry = self
+            .workflows
+            .get_mut(index)
+            .context("No workflow is selected")?;
+        if entry.path.is_none() {
+            bail!("Only existing workflows can be reset");
+        }
+        let baseline = entry
+            .baseline
+            .clone()
+            .context("Workflow has no saved state to restore")?;
+        entry.document = Some(baseline);
+        refresh_validation(entry);
+        if index == self.workflow_selected {
+            self.workflow_undo.clear();
+            self.collapsed_tree_paths.clear();
+            self.select_tree_row(self.tree_selected);
+        }
+        self.set_status("Workflow edits discarded; restored the saved version.");
+        Ok(())
     }
 }
 

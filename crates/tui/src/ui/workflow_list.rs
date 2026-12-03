@@ -182,7 +182,13 @@ fn draw_workflow_fields(frame: &mut Frame<'_>, tree_area: Rect, app: &App) {
     let tree_lines = rows.iter().enumerate().map(|(index, row)| {
         let selected = index == app.tree_selected;
         let indent = "  ".repeat(row.depth.min(20));
-        let glyph = if row.is_container { "▾ " } else { "· " };
+        let glyph = if row.is_collapsed {
+            "▸ "
+        } else if row.is_container {
+            "▾ "
+        } else {
+            "· "
+        };
         let label_style = if selected {
             palette
                 .style
@@ -208,12 +214,31 @@ fn draw_workflow_fields(frame: &mut Frame<'_>, tree_area: Rect, app: &App) {
             fixed_width
                 .saturating_add(u16::try_from(label.chars().count() + 2).unwrap_or(u16::MAX)),
         );
-        let preview = common::truncate_to_width(&row.preview, value_width);
+        let preview = if row.is_collapsed {
+            format!("{} · collapsed", row.preview)
+        } else {
+            row.preview.clone()
+        };
+        let preview_style = if row.is_collapsed {
+            palette.style.fg(palette.accent).bold()
+        } else {
+            value_style
+        };
         Line::from(vec![
-            Span::raw(format!("{indent}{glyph}")),
+            Span::styled(
+                format!("{indent}{glyph}"),
+                if row.is_collapsed {
+                    palette.style.fg(palette.accent).bold()
+                } else {
+                    palette.style
+                },
+            ),
             Span::styled(label, label_style),
             Span::raw("  "),
-            Span::styled(preview, value_style),
+            Span::styled(
+                common::truncate_to_width(&preview, value_width),
+                preview_style,
+            ),
         ])
     });
     frame.render_widget(
@@ -221,7 +246,7 @@ fn draw_workflow_fields(frame: &mut Frame<'_>, tree_area: Rect, app: &App) {
             .block(
                 common::focused_block(
                     if app.workflow_editing {
-                        " Workflow fields · use e / a / d / t / u "
+                        " Workflow fields · e / a / d / t / c / R / u "
                     } else {
                         " Workflow structure · press e to edit "
                     },

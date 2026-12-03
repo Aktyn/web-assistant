@@ -8,6 +8,7 @@ use crossterm::event::{self, Event, KeyEventKind};
 use ratatui::DefaultTerminal;
 use serde_json::Value;
 use std::{
+    collections::HashSet,
     path::PathBuf,
     sync::{Arc, atomic::AtomicBool},
     time::Duration,
@@ -73,6 +74,7 @@ pub(super) enum TemplateCommit {
 pub(super) enum ConfirmAction {
     DeleteWorkflow(usize),
     DiscardDraft(usize),
+    ResetWorkflow(usize),
     RemoveArrayItem(Vec<String>),
     DeleteFile(usize),
     DiscardFile,
@@ -128,6 +130,7 @@ pub(super) struct App {
     pub(super) workflow_editing: bool,
     pub(super) tree_selected: usize,
     pub(super) tree_scroll: usize,
+    pub(super) collapsed_tree_paths: HashSet<Vec<String>>,
     tree_visible_lines: usize,
     pub(super) workflow_undo: Vec<Value>,
     pub(super) files: Vec<PathBuf>,
@@ -151,6 +154,10 @@ impl App {
         config.workflows_directory = normalize_path(&config.workflows_directory);
         let workflows = data::load_workflows(&config.workflows_directory).await?;
         let files = data::load_external_files(&config.workflows_directory).await?;
+        let file_selected = crate::tree::external_file_rows(&files, &config.workflows_directory)
+            .iter()
+            .find_map(|row| row.file_index)
+            .unwrap_or(0);
         Ok(Self {
             config,
             screen: Screen::Workflows,
@@ -160,10 +167,11 @@ impl App {
             workflow_editing: false,
             tree_selected: 0,
             tree_scroll: 0,
+            collapsed_tree_paths: HashSet::new(),
             tree_visible_lines: 1,
             workflow_undo: Vec::new(),
             files,
-            file_selected: 0,
+            file_selected,
             file_scroll: 0,
             file_preview: None,
             open_file: None,
@@ -183,7 +191,71 @@ impl App {
         self.workflows
             .get(self.workflow_selected)
             .and_then(|entry| entry.document.as_ref())
-            .map_or_else(Vec::new, crate::tree::flatten)
+            .map_or_else(Vec::new, |document| {
+                crate::tree::flatten_collapsed(document, &self.collapsed_tree_paths)
+            })
+    }
+
+    pub(super) fn external_file_rows(&self) -> Vec<crate::tree::ExternalFileRow> {
+        crate::tree::external_file_rows(&self.files, &self.config.workflows_directory)
+    }
+
+    pub(super) fn can_toggle_selected_collapse(&self) -> bool {
+        let rows = self.tree_rows();
+        let Some(row) = rows.get(self.tree_selected) else {
+            return false;
+        };
+        row.is_container
+            && self
+                .workflows
+                .get(self.workflow_selected)
+                .and_then(|entry| entry.document.as_ref())
+                .and_then(|document| crate::tree::get_at_path(document, &row.path))
+                .is_some_and(|value| {
+                    value.as_object().is_some_and(|object| !object.is_empty())
+                        || value.as_array().is_some_and(|array| !array.is_empty())
+                })
+    }
+
+    pub(super) fn selected_collapse_action(&self) -> &'static str {
+        if self
+            .tree_rows()
+            .get(self.tree_selected)
+            .is_some_and(|row| row.is_collapsed)
+        {
+            "expand"
+        } else {
+            "collapse"
+        }
+    }
+
+    pub(super) fn can_reset_workflow(&self) -> bool {
+        self.workflows
+            .get(self.workflow_selected)
+            .is_some_and(|entry| entry.path.is_some() && entry.dirty)
+    }
+
+    pub(super) fn toggle_selected_collapse(&mut self) {
+        let Some(row) = self.tree_rows().get(self.tree_selected).cloned() else {
+            self.set_status("No workflow field selected.");
+            return;
+        };
+        if !self.can_toggle_selected_collapse() {
+            self.set_status("Select a non-empty array or nested object to collapse.");
+            return;
+        }
+        let collapsed = if self.collapsed_tree_paths.remove(&row.path) {
+            false
+        } else {
+            self.collapsed_tree_paths.insert(row.path);
+            true
+        };
+        self.select_tree_row(self.tree_selected);
+        self.set_status(if collapsed {
+            "Workflow section collapsed."
+        } else {
+            "Workflow section expanded."
+        });
     }
 
     pub(super) fn select_tree_row(&mut self, selected: usize) {
@@ -248,6 +320,7 @@ impl App {
         let moved_path = crate::tree::move_array_item_at_path(document, &path, offset)
             .context("Could not move selected array item")?;
         edit::refresh_validation(entry);
+        self.collapsed_tree_paths.clear();
         let selected = self
             .tree_rows()
             .iter()
@@ -330,8 +403,22 @@ impl App {
     }
 
     pub(super) async fn reload_files(&mut self) -> Result<()> {
+        let selected_path = self.files.get(self.file_selected).cloned();
         self.files = data::load_external_files(&self.config.workflows_directory).await?;
-        self.file_selected = self.file_selected.min(self.files.len().saturating_sub(1));
+        self.file_selected = selected_path
+            .and_then(|path| self.files.iter().position(|file| file == &path))
+            .or_else(|| {
+                self.external_file_rows()
+                    .iter()
+                    .find_map(|row| row.file_index)
+            })
+            .unwrap_or(0);
+        let selected_row = self
+            .external_file_rows()
+            .iter()
+            .position(|row| row.file_index == Some(self.file_selected))
+            .unwrap_or(0);
+        self.file_scroll = selected_row.saturating_sub(8);
         self.refresh_file_preview().await?;
         Ok(())
     }
@@ -426,6 +513,7 @@ mod tests {
             workflow_editing: true,
             tree_selected: 0,
             tree_scroll: 0,
+            collapsed_tree_paths: HashSet::new(),
             tree_visible_lines: 10,
             workflow_undo: Vec::new(),
             files: Vec::new(),
@@ -741,6 +829,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn file_navigation_follows_visual_tree_order() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let nested = directory.path().join("nested");
+        tokio::fs::create_dir(&nested).await?;
+        tokio::fs::write(nested.join("a.js"), "nested file").await?;
+        tokio::fs::write(directory.path().join("z.js"), "root file").await?;
+        let config = config::Config {
+            workflows_directory: directory.path().to_path_buf(),
+            ..Default::default()
+        };
+        let mut app = App::new(config).await?;
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE))
+            .await?;
+        assert_eq!(app.file_selected, 1);
+        assert_eq!(app.file_preview.as_deref(), Some("root file"));
+
+        app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+            .await?;
+        assert_eq!(app.file_selected, 0);
+        assert_eq!(app.file_preview.as_deref(), Some("nested file"));
+
+        app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE))
+            .await?;
+        assert_eq!(app.file_selected, 1);
+        assert_eq!(app.file_preview.as_deref(), Some("root file"));
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn saving_workflow_json_in_files_view_refreshes_workflow_document() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let workflow_path = directory.path().join("edit-me.json");
@@ -857,6 +975,78 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["steps", "1"]
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn workflow_arrays_and_individual_items_can_be_collapsed() -> Result<()> {
+        let mut app = test_app();
+        app.workflows[0]
+            .document
+            .as_mut()
+            .context("Draft document")?["steps"] = serde_json::json!([
+            {"type":"condition","condition":{"type":"truthy","value":"ready"},"then":[],"else":[]}
+        ]);
+        select_field(&mut app, &["steps"])?;
+        app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE))
+            .await?;
+        assert!(
+            app.tree_rows()
+                .iter()
+                .any(|row| { row.path == ["steps"] && row.is_collapsed })
+        );
+        assert!(!app.tree_rows().iter().any(|row| row.path == ["steps", "0"]));
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE))
+            .await?;
+        select_field(&mut app, &["steps", "0"])?;
+        app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE))
+            .await?;
+        assert!(
+            app.tree_rows()
+                .iter()
+                .any(|row| { row.path == ["steps", "0"] && row.is_collapsed })
+        );
+        assert!(
+            !app.tree_rows()
+                .iter()
+                .any(|row| row.path == ["steps", "0", "condition"])
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn reset_discards_edits_only_for_existing_workflows() -> Result<()> {
+        let mut app = test_app();
+        assert!(!app.can_reset_workflow());
+        let entry = &mut app.workflows[0];
+        entry.path = Some(PathBuf::from("saved.json"));
+        entry.baseline = entry.document.clone();
+        let name_path = vec!["name".to_string()];
+        app.set_workflow_field(&name_path, serde_json::json!("Unsaved name"), "edited")?;
+        assert!(app.can_reset_workflow());
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('R'), KeyModifiers::SHIFT))
+            .await?;
+        assert!(matches!(
+            app.dialog,
+            Some(Dialog::Confirm {
+                action: ConfirmAction::ResetWorkflow(0),
+                ..
+            })
+        ));
+        app.handle_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE))
+            .await?;
+
+        assert_eq!(app.workflows[0].name(), "New workflow");
+        assert!(!app.workflows[0].dirty);
+        assert!(!app.can_reset_workflow());
+        assert_eq!(app.workflow_undo, Vec::<Value>::new());
+        assert!(app.dialog.is_none());
+
+        let mut draft = test_app();
+        assert!(draft.workflows[0].path.is_none());
+        assert!(draft.reset_workflow(0).is_err());
         Ok(())
     }
 
