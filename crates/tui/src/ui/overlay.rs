@@ -3,6 +3,8 @@ use crate::{
     editor::TextArea,
     manager::{Dialog, OpenFile},
 };
+use ratatui::layout::{HorizontalAlignment, Size};
+use ratatui::widgets::Padding;
 use ratatui::{
     Frame,
     layout::{Alignment, Rect},
@@ -84,17 +86,24 @@ pub(super) fn draw_dialog(frame: &mut Frame<'_>, dialog: &Dialog) {
             );
         }
         Dialog::Confirm { message, .. } => {
+            let paragraph = Paragraph::new(message.as_str())
+                .alignment(Alignment::Center)
+                .style(palette.style.bg(popup_background()))
+                .block(
+                    Block::bordered()
+                        .title(" Confirm · y yes · n no ")
+                        .title_alignment(HorizontalAlignment::Center)
+                        .border_style(palette.warning_foreground)
+                        .padding(Padding::uniform(1))
+                        .style(palette.background_style),
+                );
+            let lines_count = paragraph.line_count(area.width - 2);
             frame.render_widget(
-                Paragraph::new(message.as_str())
-                    .alignment(Alignment::Center)
-                    .style(palette.style.bg(popup_background()))
-                    .block(
-                        Block::bordered()
-                            .title(" Confirm · y yes · n no ")
-                            .border_style(palette.warning_foreground)
-                            .style(palette.background_style),
-                    ),
-                area,
+                paragraph,
+                area.resize(Size::new(
+                    area.width,
+                    u16::try_from(lines_count).unwrap_or(u16::MAX),
+                )),
             );
         }
     }

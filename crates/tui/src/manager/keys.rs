@@ -244,13 +244,15 @@ impl App {
                 self.tree_scroll = 0;
                 self.set_status("Draft created. Edit fields, then Ctrl+S to save.");
             }
-            KeyCode::Char('e') if self.workflow_editing => self.edit_selected_node(),
             KeyCode::Char('u') if self.workflow_editing => self.undo_workflow_edit(),
+            KeyCode::Char('e') if self.workflow_editing => self.edit_selected_node(),
             KeyCode::Char('e') => {
-                self.workflow_editing = true;
-                self.tree_selected = 0;
-                self.tree_scroll = 0;
-                self.set_status("Workflow field editor. Select a field, then press e.");
+                if !self.is_selected_workflow_invalid() {
+                    self.workflow_editing = true;
+                    self.tree_selected = 0;
+                    self.tree_scroll = 0;
+                    self.set_status("Workflow field editor. Select a field, then press e.");
+                }
             }
             KeyCode::Esc if self.workflow_editing => {
                 self.workflow_editing = false;

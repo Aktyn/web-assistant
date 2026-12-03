@@ -1,9 +1,8 @@
-use super::truncate_to_width;
 use crate::manager::App;
-use crate::ui;
+use crate::ui::{self, common};
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Rect, Spacing},
+    layout::{Constraint, HorizontalAlignment, Layout, Rect, Spacing},
     text::{Line, Span, Text},
     widgets::{Block, Borders, Padding, Paragraph, Wrap},
 };
@@ -40,7 +39,10 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             .display()
             .to_string();
         Line::from(Span::styled(
-            format!("{marker}{}", truncate_to_width(&relative_path, path_width)),
+            format!(
+                "{marker}{}",
+                common::truncate_to_width(&relative_path, path_width)
+            ),
             style,
         ))
     });
@@ -51,6 +53,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
                     .borders(Borders::ALL & !Borders::LEFT)
                     .title(title_content)
                     .title_style(palette.style.fg(palette.muted_foreground).dim())
+                    .title_alignment(HorizontalAlignment::Center)
                     .style(palette.style)
                     .border_style(palette.separator_style),
             )
@@ -73,10 +76,11 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             .block(
                 Block::new()
                     .borders(Borders::ALL & !Borders::RIGHT)
-                    .title(truncate_to_width(
+                    .title(common::truncate_to_width(
                         &preview_title,
                         content_area.width.saturating_sub(4),
                     ))
+                    .title_alignment(HorizontalAlignment::Center)
                     .title_style(palette.style.fg(palette.muted_foreground).dim())
                     .padding(Padding::uniform(1))
                     .style(palette.style)

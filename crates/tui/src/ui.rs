@@ -7,7 +7,7 @@ mod workflow_list;
 
 use crate::manager::{App, Screen};
 use crate::ui;
-use ratatui::layout::Spacing;
+use ratatui::layout::{HorizontalAlignment, Spacing};
 use ratatui::symbols::merge::MergeStrategy;
 use ratatui::widgets::Padding;
 use ratatui::{
@@ -51,17 +51,6 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
     }
 }
 
-pub(super) fn truncate_to_width(text: &str, width: u16) -> String {
-    let width = usize::from(width);
-    if width == 0 {
-        return String::new();
-    }
-    if text.chars().count() <= width {
-        return text.to_string();
-    }
-    utils::text::truncate_text(text, width, Some("…"))
-}
-
 fn terminal_is_too_small(area: Rect) -> bool {
     area.width < 80 || area.height < 24
 }
@@ -102,7 +91,7 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &App) {
         Screen::Workflows if app.workflow_editing => {
             let has_rows = !app.tree_rows().is_empty();
             push_hint(&mut first_line, "↑↓", "select", has_rows);
-            push_hint(&mut first_line, "e", "edit", has_rows);
+            push_hint(&mut first_line, "e", "edit field", has_rows);
             push_hint(&mut first_line, "a", "add", has_rows);
             push_hint(&mut first_line, "d", "null", has_rows);
             push_hint(&mut first_line, "t", "type", has_rows);
@@ -124,17 +113,15 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &App) {
         }
         Screen::Workflows => {
             let selected = app.workflows.get(app.workflow_selected);
+            let is_valid =
+                selected.is_some_and(|entry| entry.document.is_some() && entry.error.is_none());
+
             push_hint(&mut first_line, "↑↓", "select", !app.workflows.is_empty());
             push_hint(&mut first_line, "n", "new", true);
-            push_hint(&mut first_line, "e", "edit", selected.is_some());
+            push_hint(&mut first_line, "e", "edit", is_valid);
             push_hint(&mut first_line, "d", "delete", selected.is_some());
             push_hint(&mut second_line, "s", "save", selected.is_some());
-            push_hint(
-                &mut second_line,
-                "r",
-                "run",
-                selected.is_some_and(|entry| entry.document.is_some() && entry.error.is_none()),
-            );
+            push_hint(&mut second_line, "r", "run", is_valid);
             push_hint(&mut second_line, "q", "quit", true);
         }
         Screen::Files if app.open_file.is_some() => {
@@ -198,22 +185,21 @@ fn push_hint(hints: &mut Vec<Span<'static>>, key: &str, action: &str, enabled: b
         hints.push(Span::raw("  "));
     }
     let palette = ui::palette();
-    let color = if enabled {
-        palette.accent
-    } else {
-        palette.disabled
-    };
     hints.push(Span::styled(
         key.to_string(),
-        palette.style.fg(color).add_modifier(Modifier::BOLD),
+        if enabled {
+            palette.style.fg(palette.accent).bold()
+        } else {
+            palette.style.fg(palette.disabled).bold().dim()
+        },
     ));
     hints.push(Span::styled(
         format!(" {action}"),
-        palette.style.fg(if enabled {
-            palette.muted_foreground
+        if enabled {
+            palette.style.fg(palette.foreground).dim()
         } else {
-            palette.disabled
-        }),
+            palette.style.fg(palette.disabled).dim()
+        },
     ));
 }
 
@@ -224,7 +210,6 @@ fn draw_resize_warning(frame: &mut Frame<'_>) {
     let padding_y = 1;
 
     frame.buffer_mut().set_style(area, palette.style);
-    // frame.render_widget(Clear, area);
 
     let [_, warning_area, _] = Layout::vertical([
         Constraint::Fill(1),
@@ -246,6 +231,7 @@ fn draw_resize_warning(frame: &mut Frame<'_>) {
         Block::bordered()
             .merge_borders(MergeStrategy::Exact)
             .title(" Resize required ")
+            .title_alignment(HorizontalAlignment::Center)
             .border_style(palette.separator_style)
             .padding(Padding::vertical(padding_y))
             .style(palette.style),
@@ -262,7 +248,8 @@ fn draw_resize_warning(frame: &mut Frame<'_>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{draw_resize_warning, terminal_is_too_small, truncate_to_width};
+    use super::{draw_resize_warning, terminal_is_too_small};
+    use common::truncate_to_width;
     use ratatui::{Terminal, backend::TestBackend, layout::Rect};
     use serde_json::json;
 

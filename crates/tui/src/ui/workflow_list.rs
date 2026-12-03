@@ -3,10 +3,10 @@ use crate::manager::App;
 use crate::ui;
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Rect, Spacing},
+    layout::{Constraint, HorizontalAlignment, Layout, Rect, Spacing},
     style::Modifier,
     text::{Line, Span, Text},
-    widgets::{Block, Borders, Padding, Paragraph},
+    widgets::{Block, Borders, Padding, Paragraph, Wrap},
 };
 
 pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
@@ -66,7 +66,7 @@ fn draw_workflow_list(frame: &mut Frame<'_>, list_area: Rect, app: &App) {
             Span::styled(
                 format!(
                     "{marker}{}",
-                    super::truncate_to_width(entry.name(), name_width)
+                    common::truncate_to_width(entry.name(), name_width)
                 ),
                 style,
             ),
@@ -96,19 +96,24 @@ fn draw_workflow_detail(frame: &mut Frame<'_>, detail_area: Rect, app: &App) {
     let palette = ui::palette();
 
     if let Some(entry) = app.workflows.get(app.workflow_selected) {
-        let [summary_area, tree_area] =
-            Layout::vertical([Constraint::Length(5), Constraint::Fill(1)])
-                .spacing(Spacing::Overlap(1))
-                .areas(detail_area);
-        draw_workflow_summary(frame, summary_area, app, entry);
-        draw_workflow_fields(frame, tree_area, app);
+        if let Some(error) = &entry.error {
+            draw_invalid_workflow_info(frame, detail_area, error);
+        } else {
+            let [summary_area, tree_area] =
+                Layout::vertical([Constraint::Length(5), Constraint::Fill(1)])
+                    .spacing(Spacing::Overlap(1))
+                    .areas(detail_area);
+            draw_workflow_summary(frame, summary_area, app, entry);
+            draw_workflow_fields(frame, tree_area, app);
+        }
     } else {
         frame.render_widget(
             Paragraph::new("No workflows yet. Press n to create one.").block(
                 Block::new()
                     .borders(Borders::ALL & !Borders::RIGHT)
                     .style(palette.style)
-                    .title(" Workflow "),
+                    .title(" Workflow ")
+                    .title_alignment(HorizontalAlignment::Center),
             ),
             detail_area,
         );
@@ -148,17 +153,17 @@ fn draw_workflow_summary(
     let summary = vec![
         Line::from(vec![
             Span::styled(
-                super::truncate_to_width(entry.name(), name_width),
+                common::truncate_to_width(entry.name(), name_width),
                 palette.style.fg(palette.accent).bold(),
             ),
             Span::styled(modified, palette.accent),
             Span::raw(editing),
         ]),
         Line::from(Span::styled(
-            super::truncate_to_width(&path, summary_width),
+            common::truncate_to_width(&path, summary_width),
             palette.muted_foreground,
         )),
-        Line::from(super::truncate_to_width(&description, summary_width)),
+        Line::from(common::truncate_to_width(&description, summary_width)),
     ];
     frame.render_widget(
         Paragraph::new(Text::from(summary)).block(
@@ -198,12 +203,12 @@ fn draw_workflow_fields(frame: &mut Frame<'_>, tree_area: Rect, app: &App) {
         let label_width = tree_inner_width
             .saturating_sub(fixed_width.saturating_add(12))
             .min(24);
-        let label = super::truncate_to_width(&row.label, label_width);
+        let label = common::truncate_to_width(&row.label, label_width);
         let value_width = tree_inner_width.saturating_sub(
             fixed_width
                 .saturating_add(u16::try_from(label.chars().count() + 2).unwrap_or(u16::MAX)),
         );
-        let preview = super::truncate_to_width(&row.preview, value_width);
+        let preview = common::truncate_to_width(&row.preview, value_width);
         Line::from(vec![
             Span::raw(format!("{indent}{glyph}")),
             Span::styled(label, label_style),
@@ -226,5 +231,24 @@ fn draw_workflow_fields(frame: &mut Frame<'_>, tree_area: Rect, app: &App) {
             )
             .scroll((u16::try_from(app.tree_scroll).unwrap_or(u16::MAX), 0)),
         tree_area,
+    );
+}
+
+fn draw_invalid_workflow_info(frame: &mut Frame<'_>, area: Rect, error: &str) {
+    let palette = ui::palette();
+
+    frame.render_widget(
+        Paragraph::new(Text::from(vec![
+            Line::from(error).style(palette.error_foreground),
+            Line::from(""),
+            Line::from("If this is not a workflow file, please move it to a nested directory"),
+        ]))
+        .wrap(Wrap { trim: true })
+        .block(
+            common::focused_block(" Selected workflow ", false)
+                .padding(Padding::horizontal(1))
+                .borders(Borders::ALL & !Borders::RIGHT),
+        ),
+        area,
     );
 }

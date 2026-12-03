@@ -95,7 +95,7 @@ pub(super) struct RunProgressEntry {
     pub(super) text: String,
     pub(super) is_error: bool,
     step: Option<ProgressStep>,
-    in_progress: bool,
+    pub(super) in_progress: bool,
 }
 
 impl RunProgressEntry {
@@ -348,6 +348,12 @@ impl App {
         self.file_preview = Some(content);
         Ok(())
     }
+
+    pub(super) fn is_selected_workflow_invalid(&self) -> bool {
+        self.workflows
+            .get(self.workflow_selected)
+            .is_some_and(|entry| entry.error.is_some())
+    }
 }
 
 fn normalize_path(path: &std::path::Path) -> PathBuf {
@@ -393,6 +399,7 @@ async fn run(terminal: &mut DefaultTerminal, mut app: App) -> Result<()> {
             && let Event::Key(key) = event::read()?
             && key.kind == KeyEventKind::Press
         {
+            //TODO: add support for mouse events
             match app.handle_key(key).await {
                 Ok(true) => break,
                 Ok(false) => {}
