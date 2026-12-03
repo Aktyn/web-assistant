@@ -1,4 +1,4 @@
-use super::theme::ACCENT;
+use crate::ui;
 use crate::{
     editor::TextArea,
     manager::{Dialog, OpenFile},
@@ -6,20 +6,28 @@ use crate::{
 use ratatui::{
     Frame,
     layout::{Alignment, Rect},
-    style::{Color, Style},
+    style::Color,
     text::{Line, Span, Text},
     widgets::{Block, Clear, Paragraph},
 };
 
-const POPUP_BACKGROUND: Color = Color::Rgb(24, 28, 36);
+/// Ensures that popup background is not transparent
+fn popup_background() -> Color {
+    let palette = ui::palette();
+    if palette.background == Color::Reset {
+        Color::Rgb(24, 28, 36)
+    } else {
+        palette.background
+    }
+}
 
 pub(super) fn draw_dialog(frame: &mut Frame<'_>, dialog: &Dialog) {
     let area = centered(frame.area(), 76, 80);
     frame.render_widget(Clear, area);
-    frame.render_widget(
-        Block::default().style(Style::default().bg(POPUP_BACKGROUND)),
-        area,
-    );
+
+    let palette = ui::palette();
+
+    frame.render_widget(Block::default().style(palette.background_style), area);
     match dialog {
         Dialog::Text {
             title,
@@ -35,14 +43,13 @@ pub(super) fn draw_dialog(frame: &mut Frame<'_>, dialog: &Dialog) {
             };
             let block = Block::bordered()
                 .title(format!(" {title} · {help} "))
-                .border_style(Style::default().fg(ACCENT))
-                .style(Style::default().bg(POPUP_BACKGROUND));
+                .border_style(palette.accent)
+                .style(palette.background_style);
             let inner = block.inner(area);
             frame.render_widget(block, area);
             let content = editor.visible_text(inner.width as usize, inner.height as usize);
             frame.render_widget(
-                Paragraph::new(content)
-                    .style(Style::default().fg(Color::White).bg(POPUP_BACKGROUND)),
+                Paragraph::new(content).style(palette.style.bg(popup_background())),
                 inner,
             );
             place_cursor(frame, inner, editor);
@@ -55,9 +62,9 @@ pub(super) fn draw_dialog(frame: &mut Frame<'_>, dialog: &Dialog) {
         } => {
             let lines = templates.iter().enumerate().map(|(index, (name, _))| {
                 let style = if index == *selected {
-                    Style::default().fg(ACCENT).bold()
+                    palette.style.fg(palette.accent).bold()
                 } else {
-                    Style::default().fg(Color::White)
+                    palette.style
                 };
                 Line::from(Span::styled(
                     format!("{} {}", if index == *selected { "›" } else { " " }, name),
@@ -66,12 +73,12 @@ pub(super) fn draw_dialog(frame: &mut Frame<'_>, dialog: &Dialog) {
             });
             frame.render_widget(
                 Paragraph::new(Text::from_iter(lines))
-                    .style(Style::default().fg(Color::White).bg(POPUP_BACKGROUND))
+                    .style(palette.style.bg(popup_background()))
                     .block(
                         Block::bordered()
                             .title(format!(" {title} · Enter select · Esc cancel "))
-                            .border_style(Style::default().fg(ACCENT))
-                            .style(Style::default().bg(POPUP_BACKGROUND)),
+                            .border_style(palette.accent)
+                            .style(palette.background_style),
                     ),
                 area,
             );
@@ -80,12 +87,12 @@ pub(super) fn draw_dialog(frame: &mut Frame<'_>, dialog: &Dialog) {
             frame.render_widget(
                 Paragraph::new(message.as_str())
                     .alignment(Alignment::Center)
-                    .style(Style::default().fg(Color::White).bg(POPUP_BACKGROUND))
+                    .style(palette.style.bg(popup_background()))
                     .block(
                         Block::bordered()
                             .title(" Confirm · y yes · n no ")
-                            .border_style(Style::default().fg(Color::Yellow))
-                            .style(Style::default().bg(POPUP_BACKGROUND)),
+                            .border_style(palette.warning_foreground)
+                            .style(palette.background_style),
                     ),
                 area,
             );
@@ -96,21 +103,22 @@ pub(super) fn draw_dialog(frame: &mut Frame<'_>, dialog: &Dialog) {
 pub(super) fn draw_file_editor(frame: &mut Frame<'_>, open_file: &OpenFile) {
     let area = frame.area().inner(ratatui::layout::Margin::new(1, 1));
     frame.render_widget(Clear, area);
+    let palette = ui::palette();
     let block = Block::bordered()
         .title(format!(
             " {}{} · Ctrl+S save · Esc close ",
             open_file.path.display(),
             if open_file.dirty { " *" } else { "" }
         ))
-        .border_style(Style::default().fg(ACCENT))
-        .style(Style::default().bg(POPUP_BACKGROUND));
+        .border_style(palette.style)
+        .style(palette.background_style);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let content = open_file
         .editor
         .visible_text(inner.width as usize, inner.height as usize);
     frame.render_widget(
-        Paragraph::new(content).style(Style::default().fg(Color::White).bg(POPUP_BACKGROUND)),
+        Paragraph::new(content).style(palette.style.bg(popup_background())),
         inner,
     );
     place_cursor(frame, inner, &open_file.editor);
@@ -176,10 +184,7 @@ mod tests {
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend)?;
         terminal.draw(|frame| {
-            frame.render_widget(
-                Block::default().style(Style::default().bg(Color::Blue)),
-                frame.area(),
-            );
+            frame.render_widget(Block::default(), frame.area());
             draw_dialog(
                 frame,
                 &Dialog::Confirm {

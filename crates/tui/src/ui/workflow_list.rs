@@ -1,9 +1,9 @@
-use super::theme::{ACCENT, BORDER, MUTED};
 use crate::manager::App;
+use crate::ui;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect, Spacing},
-    style::{Color, Modifier, Style},
+    style::Modifier,
     symbols::merge::MergeStrategy,
     text::{Line, Span, Text},
     widgets::{Block, BorderType, Paragraph},
@@ -34,6 +34,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
 }
 
 fn draw_workflow_list(frame: &mut Frame<'_>, list_area: Rect, app: &App) {
+    let palette = ui::palette();
     let inner_width = list_area.width.saturating_sub(2);
     let list_lines = app.workflows.iter().enumerate().map(|(index, entry)| {
         let marker = if index == app.workflow_selected {
@@ -49,9 +50,12 @@ fn draw_workflow_list(frame: &mut Frame<'_>, list_area: Rect, app: &App) {
             ""
         };
         let style = if index == app.workflow_selected {
-            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD)
+            palette
+                .style
+                .fg(palette.accent)
+                .add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(Color::White)
+            palette.style
         };
         let name_width = inner_width.saturating_sub(
             2_u16.saturating_add(u16::try_from(state.chars().count()).unwrap_or(u16::MAX)),
@@ -66,7 +70,11 @@ fn draw_workflow_list(frame: &mut Frame<'_>, list_area: Rect, app: &App) {
             ),
             Span::styled(
                 state,
-                Style::default().fg(if entry.dirty { ACCENT } else { Color::Red }),
+                if entry.dirty {
+                    palette.accent
+                } else {
+                    palette.error_foreground
+                },
             ),
         ])
     });
@@ -81,10 +89,12 @@ fn draw_workflow_list(frame: &mut Frame<'_>, list_area: Rect, app: &App) {
 }
 
 fn draw_workflow_detail(frame: &mut Frame<'_>, detail_area: Rect, app: &App) {
+    let palette = ui::palette();
+
     let Some(entry) = app.workflows.get(app.workflow_selected) else {
         frame.render_widget(
             Paragraph::new("No workflows yet. Press n to create one.")
-                .block(Block::bordered().title(" Workflow ")),
+                .block(Block::bordered().style(palette.style).title(" Workflow ")),
             detail_area,
         );
         return;
@@ -102,6 +112,7 @@ fn draw_workflow_summary(
     app: &App,
     entry: &crate::data::WorkflowEntry,
 ) {
+    let palette = ui::palette();
     let path = entry.path.as_ref().map_or_else(
         || "Unsaved draft".to_string(),
         |path| path.display().to_string(),
@@ -129,14 +140,14 @@ fn draw_workflow_summary(
         Line::from(vec![
             Span::styled(
                 super::truncate_to_width(entry.name(), name_width),
-                Style::default().fg(ACCENT).bold(),
+                palette.style.fg(palette.accent).bold(),
             ),
-            Span::styled(modified, Style::default().fg(ACCENT)),
+            Span::styled(modified, palette.accent),
             Span::raw(editing),
         ]),
         Line::from(Span::styled(
             super::truncate_to_width(&path, summary_width),
-            Style::default().fg(MUTED),
+            palette.muted_foreground,
         )),
         Line::from(super::truncate_to_width(&description, summary_width)),
     ];
@@ -147,6 +158,7 @@ fn draw_workflow_summary(
 }
 
 fn draw_workflow_fields(frame: &mut Frame<'_>, tree_area: Rect, app: &App) {
+    let palette = ui::palette();
     let rows = app.tree_rows();
     let tree_inner_width = tree_area.width.saturating_sub(2);
     let tree_lines = rows.iter().enumerate().map(|(index, row)| {
@@ -154,16 +166,20 @@ fn draw_workflow_fields(frame: &mut Frame<'_>, tree_area: Rect, app: &App) {
         let indent = "  ".repeat(row.depth.min(20));
         let glyph = if row.is_container { "▾ " } else { "· " };
         let label_style = if selected {
-            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD)
+            palette
+                .style
+                .fg(palette.accent)
+                .add_modifier(Modifier::BOLD)
         } else {
-            Style::default()
-                .fg(Color::Cyan)
+            palette
+                .style
+                .fg(palette.foreground)
                 .add_modifier(Modifier::BOLD)
         };
         let value_style = if selected {
-            Style::default().fg(Color::White)
+            palette.style
         } else {
-            Style::default().fg(MUTED)
+            palette.style.fg(palette.muted_foreground)
         };
         let fixed_width = u16::try_from(row.depth.min(20) * 2 + 4).unwrap_or(u16::MAX);
         let label_width = tree_inner_width
@@ -198,10 +214,16 @@ fn draw_workflow_fields(frame: &mut Frame<'_>, tree_area: Rect, app: &App) {
 }
 
 fn focused_block(title: impl Into<ratatui::text::Line<'static>>, focused: bool) -> Block<'static> {
+    let palette = ui::palette();
     Block::bordered()
         .merge_borders(MergeStrategy::Exact)
         .title(title)
-        .border_style(Style::default().fg(if focused { ACCENT } else { BORDER }))
+        .style(palette.style)
+        .border_style(if focused {
+            palette.accent
+        } else {
+            palette.border
+        })
         .border_type(if focused {
             BorderType::Thick
         } else {

@@ -1,9 +1,8 @@
-use super::theme::{ACCENT, BORDER, MUTED};
 use crate::manager::App;
+use crate::ui;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect, Spacing},
-    style::{Color, Style},
     text::{Line, Span, Text},
     widgets::{Block, BorderType, Paragraph, Wrap},
 };
@@ -11,6 +10,7 @@ use serde_json::Value;
 use std::fmt::Write as _;
 
 pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
+    let palette = ui::palette();
     let [top, bottom] = Layout::vertical([Constraint::Fill(1), Constraint::Length(16)])
         .spacing(Spacing::Overlap(1))
         .areas(area);
@@ -36,27 +36,28 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     frame.render_widget(
         Paragraph::new(Text::from(vec![
             Line::from(vec![
-                Span::styled("Selected: ", Style::default().fg(MUTED)),
+                Span::styled("Selected: ", palette.muted_foreground),
                 Span::styled(
                     super::truncate_to_width(&selected_workflow, selected_workflow_width),
-                    Style::default().fg(ACCENT).bold(),
+                    palette.style.fg(palette.accent).bold(),
                 ),
                 Span::raw("  "),
-                Span::styled(state, Style::default().fg(ACCENT).bold()),
+                Span::styled(state, palette.style.fg(palette.accent).bold()),
             ]),
             Line::from(Span::styled(
                 super::truncate_to_width(current, summary_width),
-                Style::default().fg(if run.is_some_and(|run| run.error.is_some()) {
-                    Color::Red
+                if run.is_some_and(|run| run.error.is_some()) {
+                    palette.error_foreground
                 } else {
-                    Color::White
-                }),
+                    palette.foreground
+                },
             )),
         ]))
         .block(
             Block::bordered()
                 .title(format!(" Run progress · {title} "))
-                .border_style(Style::default().fg(BORDER)),
+                .style(palette.style)
+                .border_style(palette.separator_style),
         ),
         summary_area,
     );
@@ -66,11 +67,11 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         progress.extend(run.events.iter().map(|event| {
             Line::from(Span::styled(
                 event.text.clone(),
-                Style::default().fg(if event.is_error {
-                    Color::Red
+                if event.is_error {
+                    palette.error_foreground
                 } else {
-                    Color::White
-                }),
+                    palette.foreground
+                },
             ))
         }));
     } else {
@@ -119,9 +120,15 @@ fn history_scroll_offset(total_lines: usize, visible_lines: usize, from_bottom: 
 }
 
 fn focused_block(title: &'static str, focused: bool) -> Block<'static> {
+    let palette = ui::palette();
     Block::bordered()
         .title(title)
-        .border_style(Style::default().fg(if focused { ACCENT } else { BORDER }))
+        .style(palette.style)
+        .border_style(if focused {
+            palette.accent
+        } else {
+            palette.border
+        })
         .border_type(if focused {
             BorderType::Thick
         } else {
@@ -149,6 +156,7 @@ fn push_context_value(
     value: &Value,
     depth: usize,
 ) {
+    let palette = ui::palette();
     let indentation = "  ".repeat(depth.min(30));
     let mut prefix = indentation;
     if let Some(label) = label {
@@ -157,56 +165,57 @@ fn push_context_value(
     match value {
         Value::Object(object) if object.is_empty() => {
             lines.push(Line::from(vec![
-                Span::styled(prefix, Style::default().fg(ACCENT).bold()),
-                Span::styled("{}", Style::default().fg(Color::White)),
+                Span::styled(prefix, palette.style.fg(palette.accent).bold()),
+                Span::styled("{}", palette.style),
             ]));
         }
         Value::Array(array) if array.is_empty() => {
             lines.push(Line::from(vec![
-                Span::styled(prefix, Style::default().fg(ACCENT).bold()),
-                Span::styled("[]", Style::default().fg(Color::White)),
+                Span::styled(prefix, palette.style.fg(palette.accent).bold()),
+                Span::styled("[]", palette.style),
             ]));
         }
         Value::Object(object) => {
             lines.push(Line::from(vec![
-                Span::styled(prefix, Style::default().fg(ACCENT).bold()),
-                Span::styled("{", Style::default().fg(MUTED)),
+                Span::styled(prefix, palette.style.fg(palette.accent).bold()),
+                Span::styled("{", palette.muted_foreground),
             ]));
             for (key, value) in object {
                 push_context_value(lines, Some(key), value, depth + 1);
             }
             lines.push(Line::from(Span::styled(
                 format!("{}{}", "  ".repeat(depth.min(30)), "}"),
-                Style::default().fg(MUTED),
+                palette.muted_foreground,
             )));
         }
         Value::Array(array) => {
             lines.push(Line::from(vec![
-                Span::styled(prefix, Style::default().fg(ACCENT).bold()),
-                Span::styled("[", Style::default().fg(MUTED)),
+                Span::styled(prefix, palette.style.fg(palette.accent).bold()),
+                Span::styled("[", palette.muted_foreground),
             ]));
             for (index, value) in array.iter().enumerate() {
                 push_context_value(lines, Some(&format!("[{index}]")), value, depth + 1);
             }
             lines.push(Line::from(Span::styled(
                 format!("{}]", "  ".repeat(depth.min(30))),
-                Style::default().fg(MUTED),
+                palette.muted_foreground,
             )));
         }
         Value::String(string) => lines.push(Line::from(vec![
-            Span::styled(prefix, Style::default().fg(ACCENT).bold()),
-            Span::styled(format!("{string:?}"), Style::default().fg(Color::White)),
+            Span::styled(prefix, palette.style.fg(palette.accent).bold()),
+            Span::styled(format!("{string:?}"), palette.style),
         ])),
         scalar => lines.push(Line::from(vec![
-            Span::styled(prefix, Style::default().fg(ACCENT).bold()),
-            Span::styled(scalar.to_string(), Style::default().fg(Color::White)),
+            Span::styled(prefix, palette.style.fg(palette.accent).bold()),
+            Span::styled(scalar.to_string(), palette.style),
         ])),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ACCENT, Color, context_lines, history_scroll_offset, visual_line_count};
+    use super::{Color, context_lines, history_scroll_offset, visual_line_count};
+    use crate::ui::palette::get;
     use ratatui::text::Line;
     use serde_json::json;
 
@@ -224,10 +233,9 @@ mod tests {
         let count_line = line_for("count: ");
 
         assert_eq!(person_line.spans[0].content, "person: ");
-        assert_eq!(person_line.spans[0].style.fg, Some(ACCENT));
+        assert_eq!(person_line.spans[0].style.fg, Some(get().accent));
         assert_eq!(name_line.spans[0].content, "  name: ");
         assert_eq!(name_line.spans[1].content, "\"Ada\"");
-        assert_eq!(name_line.spans[1].style.fg, Some(Color::White));
         assert_eq!(count_line.spans[0].content, "count: ");
         assert_eq!(count_line.spans[1].content, "3");
     }

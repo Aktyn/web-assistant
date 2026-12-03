@@ -1,16 +1,16 @@
-use super::theme::{ACCENT, BORDER};
 use super::truncate_to_width;
 use crate::manager::App;
+use crate::ui;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect, Spacing},
-    style::{Color, Style},
     text::{Line, Span, Text},
     widgets::{Block, Paragraph, Wrap},
 };
 
 pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let title_content = Line::from(" External files · .js / .json / .jsonc ");
+    let palette = ui::palette();
 
     let [list_area, content_area] = Layout::horizontal([
         Constraint::Length(
@@ -30,9 +30,9 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             "  "
         };
         let style = if index == app.file_selected {
-            Style::default().fg(ACCENT).bold()
+            palette.style.fg(palette.accent).bold()
         } else {
-            Style::default().fg(Color::White)
+            palette.style
         };
         let relative_path = path
             .strip_prefix(&app.config.workflows_directory)
@@ -49,7 +49,8 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             .block(
                 Block::bordered()
                     .title(title_content)
-                    .border_style(Style::default().fg(BORDER)),
+                    .style(palette.style)
+                    .border_style(palette.separator_style),
             )
             .scroll((u16::try_from(app.file_scroll).unwrap_or(u16::MAX), 0)),
         list_area,
@@ -73,7 +74,8 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
                         &preview_title,
                         content_area.width.saturating_sub(4),
                     ))
-                    .border_style(Style::default().fg(BORDER)),
+                    .style(palette.style)
+                    .border_style(palette.separator_style),
             )
             .wrap(Wrap { trim: false }),
         content_area,

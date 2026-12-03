@@ -1,40 +1,47 @@
 mod external_files;
 mod overlay;
+mod palette;
 mod run_monitor;
-mod theme;
 mod workflow_list;
 
 use crate::manager::{App, Screen};
+use crate::ui;
+use ratatui::layout::Spacing;
+use ratatui::symbols::merge::MergeStrategy;
+use ratatui::widgets::Padding;
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::Modifier,
     text::{Line, Span, Text},
-    widgets::{Block, BorderType, Borders, Clear, Paragraph, Tabs},
+    widgets::{Block, BorderType, Borders, Paragraph, Tabs},
 };
-use theme::{ACCENT, BORDER, MUTED};
+
+pub(crate) use palette::{get as palette, init as init_palette};
 
 pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
     if terminal_is_too_small(frame.area()) {
         draw_resize_warning(frame);
         return;
     }
-    let [header, body, footer] = Layout::default()
+
+    let [header_area, body_area, footer_area] = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(3),
             Constraint::Min(6),
             Constraint::Length(5),
         ])
+        .spacing(Spacing::Overlap(1))
         .areas(frame.area());
 
-    draw_header(frame, header, app);
+    draw_header(frame, header_area, app);
+    draw_footer(frame, footer_area, app);
     match app.screen {
-        Screen::Workflows => workflow_list::draw(frame, body, app),
-        Screen::Files => external_files::draw(frame, body, app),
-        Screen::Monitor => run_monitor::draw(frame, body, app),
+        Screen::Workflows => workflow_list::draw(frame, body_area, app),
+        Screen::Files => external_files::draw(frame, body_area, app),
+        Screen::Monitor => run_monitor::draw(frame, body_area, app),
     }
-    draw_footer(frame, footer, app);
 
     if let Some(dialog) = &app.dialog {
         overlay::draw_dialog(frame, dialog);
@@ -64,23 +71,24 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, app: &App) {
         Screen::Files => 1,
         Screen::Monitor => 2,
     };
+    let palette = ui::palette();
     frame.render_widget(
         Tabs::new(["Workflows [w]", "Files [f]", "Monitor [m]"])
             .select(selected_tab)
             .divider(" | ")
             .block(
                 Block::bordered()
+                    .merge_borders(MergeStrategy::Exact)
                     .border_type(BorderType::Rounded)
-                    .border_style(Style::default().fg(BORDER)),
+                    .border_style(palette.separator_style),
             )
             .highlight_style(
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(ACCENT)
+                palette
+                    .style
+                    .fg(palette.accent)
                     .add_modifier(Modifier::BOLD),
             )
-            .style(Style::default().fg(MUTED)),
-        // area.resize(Size::new(area.width - 1, area.height)),
+            .style(palette.style.fg(palette.muted_foreground)),
         area,
     );
 }
@@ -159,24 +167,27 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &App) {
         }
     }
 
+    let palette = ui::palette();
     frame.render_widget(
         Paragraph::new(Text::from(vec![
             Line::from(first_line),
             Line::from(second_line),
             Line::from(Span::styled(
                 app.status.as_str(),
-                Style::default().fg(if app.status_is_error {
-                    ratatui::style::Color::Red
+                if app.status_is_error {
+                    palette.error_foreground
                 } else {
-                    ACCENT
-                }),
+                    palette.accent
+                },
             )),
         ]))
+        .style(palette.background_style)
         .block(
             Block::bordered()
+                .merge_borders(MergeStrategy::Exact)
                 .border_type(BorderType::Rounded)
                 .borders(Borders::ALL)
-                .border_style(Style::default().fg(BORDER)),
+                .border_style(palette.separator_style),
         ),
         area,
     );
@@ -186,42 +197,66 @@ fn push_hint(hints: &mut Vec<Span<'static>>, key: &str, action: &str, enabled: b
     if !hints.is_empty() {
         hints.push(Span::raw("  "));
     }
-    let color = if enabled { ACCENT } else { Color::DarkGray };
+    let palette = ui::palette();
+    let color = if enabled {
+        palette.accent
+    } else {
+        palette.disabled
+    };
     hints.push(Span::styled(
         key.to_string(),
-        Style::default().fg(color).add_modifier(Modifier::BOLD),
+        palette.style.fg(color).add_modifier(Modifier::BOLD),
     ));
     hints.push(Span::styled(
         format!(" {action}"),
-        Style::default().fg(if enabled { MUTED } else { Color::DarkGray }),
+        palette.style.fg(if enabled {
+            palette.muted_foreground
+        } else {
+            palette.disabled
+        }),
     ));
 }
 
 fn draw_resize_warning(frame: &mut Frame<'_>) {
+    let palette = ui::palette();
     let area = frame.area();
-    frame.render_widget(Clear, area);
-    let [_, warning, _] = Layout::vertical([
+    let padding_x = 2;
+    let padding_y = 1;
+
+    frame.buffer_mut().set_style(area, palette.style);
+    // frame.render_widget(Clear, area);
+
+    let [_, warning_area, _] = Layout::vertical([
         Constraint::Fill(1),
-        Constraint::Length(5),
+        Constraint::Length(5 + padding_y * 2),
         Constraint::Fill(1),
     ])
     .areas(area);
+
+    let paragraph = Paragraph::new(Text::from(vec![
+        Line::from(Span::styled(
+            "Terminal window is too small",
+            palette.style.fg(palette.accent).bold(),
+        )),
+        Line::from("Resize to at least 80 columns × 24 rows to use the workflow TUI."),
+        Line::from(format!("Current size: {}x{}", area.width, area.height)),
+    ]))
+    .alignment(Alignment::Center)
+    .block(
+        Block::bordered()
+            .merge_borders(MergeStrategy::Exact)
+            .title(" Resize required ")
+            .border_style(palette.separator_style)
+            .padding(Padding::vertical(padding_y))
+            .style(palette.style),
+    );
+    let line_width = paragraph.line_width();
+
     frame.render_widget(
-        Paragraph::new(Text::from(vec![
-            Line::from(Span::styled(
-                "Terminal window is too small",
-                Style::default().fg(ACCENT).bold(),
-            )),
-            Line::from("Resize to at least 80 columns × 24 rows to use the workflow TUI."),
-        ]))
-        .alignment(Alignment::Center)
-        .block(
-            Block::bordered()
-                .title(" Resize required ")
-                .border_style(Style::default().fg(BORDER))
-                .style(Style::default().bg(Color::Black)),
-        ),
-        warning,
+        paragraph,
+        warning_area.centered_horizontally(Constraint::Length(
+            u16::try_from(line_width + padding_x * 2).unwrap_or(u16::MAX),
+        )),
     );
 }
 

@@ -2,7 +2,7 @@ mod edit;
 mod keys;
 mod run;
 
-use crate::{data, editor::TextArea, tree::TreeRow};
+use crate::{data, editor::TextArea, tree::TreeRow, ui};
 use anyhow::{Context, Result};
 use crossterm::event::{self, Event, KeyEventKind};
 use ratatui::DefaultTerminal;
@@ -369,6 +369,12 @@ fn normalize_path(path: &std::path::Path) -> PathBuf {
 }
 
 pub async fn render_tui(config: config::Config, _config_path: PathBuf) -> Result<()> {
+    if let Some(colors) = &config.tui_colors
+        && let Err(error) = ui::init_palette(colors)
+    {
+        log::info!("Failed to initialize colors palette: {error}");
+    }
+
     let app = App::new(config).await?;
     let mut terminal = ratatui::init();
     let result = run(&mut terminal, app).await;
