@@ -160,7 +160,7 @@ fn to_u16(value: usize) -> u16 {
 
 #[cfg(test)]
 mod tests {
-    use super::{popup_background, cursor_position, draw_dialog};
+    use super::{cursor_position, draw_dialog, popup_background};
     use crate::{editor::TextArea, manager::Dialog};
     use ratatui::{
         Terminal,

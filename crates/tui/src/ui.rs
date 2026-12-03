@@ -1,3 +1,4 @@
+mod common;
 mod external_files;
 mod overlay;
 mod palette;
@@ -14,7 +15,7 @@ use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::Modifier,
     text::{Line, Span, Text},
-    widgets::{Block, BorderType, Borders, Paragraph, Tabs},
+    widgets::{Block, Borders, Paragraph, Tabs},
 };
 
 pub(crate) use palette::{get as palette, init as init_palette};
@@ -28,9 +29,9 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
     let [header_area, body_area, footer_area] = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3),
+            Constraint::Length(4),
             Constraint::Min(6),
-            Constraint::Length(5),
+            Constraint::Length(4),
         ])
         .spacing(Spacing::Overlap(1))
         .areas(frame.area());
@@ -77,9 +78,9 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, app: &App) {
             .select(selected_tab)
             .divider(" | ")
             .block(
-                Block::bordered()
+                Block::new()
+                    .padding(Padding::new(1, 1, 1, 1))
                     .merge_borders(MergeStrategy::Exact)
-                    .border_type(BorderType::Rounded)
                     .border_style(palette.separator_style),
             )
             .highlight_style(
@@ -183,10 +184,9 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &App) {
         ]))
         .style(palette.background_style)
         .block(
-            Block::bordered()
+            Block::new()
                 .merge_borders(MergeStrategy::Exact)
-                .border_type(BorderType::Rounded)
-                .borders(Borders::ALL)
+                .borders(Borders::TOP)
                 .border_style(palette.separator_style),
         ),
         area,

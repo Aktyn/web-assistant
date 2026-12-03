@@ -5,7 +5,7 @@ use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect, Spacing},
     text::{Line, Span, Text},
-    widgets::{Block, Paragraph, Wrap},
+    widgets::{Block, Borders, Padding, Paragraph, Wrap},
 };
 
 pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
@@ -47,8 +47,10 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     frame.render_widget(
         Paragraph::new(Text::from_iter(lines))
             .block(
-                Block::bordered()
+                Block::new()
+                    .borders(Borders::ALL & !Borders::LEFT)
                     .title(title_content)
+                    .title_style(palette.style.fg(palette.muted_foreground).dim())
                     .style(palette.style)
                     .border_style(palette.separator_style),
             )
@@ -69,11 +71,14 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     frame.render_widget(
         Paragraph::new(preview)
             .block(
-                Block::bordered()
+                Block::new()
+                    .borders(Borders::ALL & !Borders::RIGHT)
                     .title(truncate_to_width(
                         &preview_title,
                         content_area.width.saturating_sub(4),
                     ))
+                    .title_style(palette.style.fg(palette.muted_foreground).dim())
+                    .padding(Padding::uniform(1))
                     .style(palette.style)
                     .border_style(palette.separator_style),
             )

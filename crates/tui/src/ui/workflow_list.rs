@@ -1,12 +1,12 @@
+use super::common;
 use crate::manager::App;
 use crate::ui;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect, Spacing},
     style::Modifier,
-    symbols::merge::MergeStrategy,
     text::{Line, Span, Text},
-    widgets::{Block, BorderType, Paragraph},
+    widgets::{Block, Borders, Padding, Paragraph},
 };
 
 pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
@@ -49,14 +49,16 @@ fn draw_workflow_list(frame: &mut Frame<'_>, list_area: Rect, app: &App) {
         } else {
             ""
         };
-        let style = if index == app.workflow_selected {
-            palette
-                .style
-                .fg(palette.accent)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            palette.style
-        };
+
+        let mut style = palette.style;
+
+        if index == app.workflow_selected {
+            style = style.fg(palette.accent).add_modifier(Modifier::BOLD);
+        }
+        if entry.error.is_some() {
+            style = style.fg(palette.error_foreground);
+        }
+
         let name_width = inner_width.saturating_sub(
             2_u16.saturating_add(u16::try_from(state.chars().count()).unwrap_or(u16::MAX)),
         );
@@ -79,7 +81,9 @@ fn draw_workflow_list(frame: &mut Frame<'_>, list_area: Rect, app: &App) {
         ])
     });
     let focused = !app.workflow_editing;
-    let block = focused_block(format!(" Workflows · {} ", app.workflows.len()), focused);
+    let block = common::focused_block(format!(" Workflows · {} ", app.workflows.len()), focused)
+        .borders(Borders::ALL & !Borders::LEFT);
+
     frame.render_widget(
         Paragraph::new(Text::from_iter(list_lines))
             .block(block)
@@ -91,19 +95,24 @@ fn draw_workflow_list(frame: &mut Frame<'_>, list_area: Rect, app: &App) {
 fn draw_workflow_detail(frame: &mut Frame<'_>, detail_area: Rect, app: &App) {
     let palette = ui::palette();
 
-    let Some(entry) = app.workflows.get(app.workflow_selected) else {
+    if let Some(entry) = app.workflows.get(app.workflow_selected) {
+        let [summary_area, tree_area] =
+            Layout::vertical([Constraint::Length(5), Constraint::Fill(1)])
+                .spacing(Spacing::Overlap(1))
+                .areas(detail_area);
+        draw_workflow_summary(frame, summary_area, app, entry);
+        draw_workflow_fields(frame, tree_area, app);
+    } else {
         frame.render_widget(
-            Paragraph::new("No workflows yet. Press n to create one.")
-                .block(Block::bordered().style(palette.style).title(" Workflow ")),
+            Paragraph::new("No workflows yet. Press n to create one.").block(
+                Block::new()
+                    .borders(Borders::ALL & !Borders::RIGHT)
+                    .style(palette.style)
+                    .title(" Workflow "),
+            ),
             detail_area,
         );
-        return;
-    };
-    let [summary_area, tree_area] = Layout::vertical([Constraint::Length(5), Constraint::Fill(1)])
-        .spacing(Spacing::Overlap(1))
-        .areas(detail_area);
-    draw_workflow_summary(frame, summary_area, app, entry);
-    draw_workflow_fields(frame, tree_area, app);
+    }
 }
 
 fn draw_workflow_summary(
@@ -152,7 +161,11 @@ fn draw_workflow_summary(
         Line::from(super::truncate_to_width(&description, summary_width)),
     ];
     frame.render_widget(
-        Paragraph::new(Text::from(summary)).block(focused_block(" Selected workflow ", false)),
+        Paragraph::new(Text::from(summary)).block(
+            common::focused_block(" Selected workflow ", false)
+                .padding(Padding::horizontal(1))
+                .borders(Borders::ALL & !Borders::RIGHT),
+        ),
         summary_area,
     );
 }
@@ -200,33 +213,18 @@ fn draw_workflow_fields(frame: &mut Frame<'_>, tree_area: Rect, app: &App) {
     });
     frame.render_widget(
         Paragraph::new(Text::from_iter(tree_lines))
-            .block(focused_block(
-                if app.workflow_editing {
-                    " Workflow fields · use e / a / d / t / u "
-                } else {
-                    " Workflow structure · press e to edit "
-                },
-                app.workflow_editing,
-            ))
+            .block(
+                common::focused_block(
+                    if app.workflow_editing {
+                        " Workflow fields · use e / a / d / t / u "
+                    } else {
+                        " Workflow structure · press e to edit "
+                    },
+                    app.workflow_editing,
+                )
+                .borders(Borders::ALL & !Borders::RIGHT),
+            )
             .scroll((u16::try_from(app.tree_scroll).unwrap_or(u16::MAX), 0)),
         tree_area,
     );
-}
-
-fn focused_block(title: impl Into<ratatui::text::Line<'static>>, focused: bool) -> Block<'static> {
-    let palette = ui::palette();
-    Block::bordered()
-        .merge_borders(MergeStrategy::Exact)
-        .title(title)
-        .style(palette.style)
-        .border_style(if focused {
-            palette.accent
-        } else {
-            palette.border
-        })
-        .border_type(if focused {
-            BorderType::Thick
-        } else {
-            BorderType::Plain
-        })
 }

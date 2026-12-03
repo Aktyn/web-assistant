@@ -1,10 +1,11 @@
+use super::common;
 use crate::manager::App;
 use crate::ui;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect, Spacing},
     text::{Line, Span, Text},
-    widgets::{Block, BorderType, Paragraph, Wrap},
+    widgets::{Block, Borders, Padding, Paragraph, Wrap},
 };
 use serde_json::Value;
 use std::fmt::Write as _;
@@ -54,8 +55,11 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             )),
         ]))
         .block(
-            Block::bordered()
+            Block::new()
+                .borders(Borders::TOP | Borders::BOTTOM)
                 .title(format!(" Run progress · {title} "))
+                .title_style(palette.style.fg(palette.muted_foreground).dim())
+                .padding(Padding::horizontal(1))
                 .style(palette.style)
                 .border_style(palette.separator_style),
         ),
@@ -84,7 +88,11 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         history_scroll_offset(total_lines, visible_lines, usize::from(app.progress_scroll));
     frame.render_widget(
         Paragraph::new(Text::from(progress))
-            .block(focused_block(" Progress history ", !app.context_focused))
+            .block(
+                common::focused_block(" Progress history ", !app.context_focused)
+                    .borders(Borders::TOP | Borders::BOTTOM)
+                    .padding(Padding::horizontal(1)),
+            )
             .scroll((u16::try_from(scroll).unwrap_or(u16::MAX), 0))
             .wrap(Wrap { trim: false }),
         progress_area,
@@ -98,7 +106,11 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     };
     frame.render_widget(
         Paragraph::new(context)
-            .block(focused_block(" Current context ", app.context_focused))
+            .block(
+                common::focused_block(" Current context ", app.context_focused)
+                    .borders(Borders::TOP | Borders::BOTTOM)
+                    .padding(Padding::horizontal(1)),
+            )
             .wrap(Wrap { trim: false })
             .scroll((app.context_scroll, 0)),
         bottom,
@@ -117,23 +129,6 @@ fn history_scroll_offset(total_lines: usize, visible_lines: usize, from_bottom: 
     total_lines
         .saturating_sub(visible_lines)
         .saturating_sub(from_bottom)
-}
-
-fn focused_block(title: &'static str, focused: bool) -> Block<'static> {
-    let palette = ui::palette();
-    Block::bordered()
-        .title(title)
-        .style(palette.style)
-        .border_style(if focused {
-            palette.accent
-        } else {
-            palette.border
-        })
-        .border_type(if focused {
-            BorderType::Thick
-        } else {
-            BorderType::Plain
-        })
 }
 
 fn context_lines(context: &Value) -> Vec<Line<'static>> {
