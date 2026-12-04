@@ -1,8 +1,28 @@
+
 # Web Assistant
 
 **Web Assistant** is a Rust-based browser automation tool that lets you create and run workflows to automate web tasks. It provides a powerful workflow system with a JSON-based configuration, supporting browser interactions, AI agent tasks, system actions, and complex control flow.
 
-> ⚠️ **Note**: The TUI (Terminal User Interface) is currently under active development and **not yet ready for use**. Please use the CLI for running workflows.
+* [Features](#features)
+  + [Showcase](#showcase)
+* [Installation](#installation)
+  + [Prerequisites](#prerequisites)
+  + [From Source](#from-source)
+  + [Install Locally](#install-locally)
+* [Quick Start](#quick-start)
+  + [1. Create a default configuration](#1.-create-a-default-configuration)
+  + [2. Create a Workflow](#2.-create-a-workflow)
+  + [3. Run the Workflow](#3.-run-the-workflow)
+* [Workflow Reference](#workflow-reference)
+  + [Top-Level Fields](#top-level-fields)
+  + [Step Types](#step-types)
+  + [Dynamic String Values](#dynamic-string-values)
+* [Configuration](#configuration)
+* [CLI Commands](#cli-commands)
+* [Development](#development)
+  + [Running Tests](#running-tests)
+  + [Building](#building)
+  + [Code Style](#code-style)
 
 ## Features
 
@@ -18,10 +38,19 @@
 - **JSONC Support**: Configuration and workflow files support comments and trailing commas
 - **Configuration**: Flexible JSONC configuration with browser, agent, and TUI settings
 - **Cross-platform**: Runs on Linux, macOS, and Windows
+- **Terminal User Interface (TUI)**: Interactive terminal interface for managing and running workflows with syntax highlighting, external file editing, and real-time monitoring
+
+### Showcase
+
+  <img src="showcase/tui-1.png" alt="TUI Main View" width="800"/>
+
+  <img src="showcase/tui-2.png" alt="TUI Editor" width="800"/>
+
+  <img src="showcase/tui-3.png" alt="TUI Run Monitor" width="800"/>
 
 ## Installation
 
-### Prerequisites
+ ### Prerequisites
 
 - **Rust** 1.80+ (install via [rustup](https://rustup.rs/))
 - **Chrome/Chromium** or **Firefox** browser installed
@@ -48,7 +77,7 @@ cargo install --path crates/app
 
 ## Quick Start
 
-### 1. Create a Default Configuration
+### 1. Create a default configuration
 
 ```bash
 web-assistant init-config
@@ -335,7 +364,7 @@ Stop workflow with error:
 }
 ```
 
-### Dynamic Values (WorkflowString)
+### Dynamic String Values
 
 Use `{{ ... }}` placeholders in string fields:
 
@@ -406,9 +435,10 @@ web-assistant explain-config
 
 # Explain workflow structure (with example)
 web-assistant explain-workflow [--include-example]
-```
 
-If no command is provided, the TUI would launch (currently not ready).
+# Launch the TUI (Terminal User Interface) - run without any command
+web-assistant
+```
 
 ## Development
 
