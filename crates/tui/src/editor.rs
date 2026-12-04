@@ -1,3 +1,4 @@
+use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
 
 #[derive(Debug, Clone)]
@@ -5,6 +6,10 @@ pub(crate) struct TextArea {
     chars: Vec<char>,
     cursor: usize,
     revision: u64,
+    /// First visible row; only changes when the cursor leaves the view.
+    scroll: usize,
+    /// Viewport height from the last render, used by PageUp/PageDown.
+    viewport_height: usize,
 }
 
 impl TextArea {
@@ -15,6 +20,8 @@ impl TextArea {
             chars,
             cursor,
             revision: 0,
+            scroll: 0,
+            viewport_height: 0,
         }
     }
 
@@ -24,6 +31,11 @@ impl TextArea {
 
     pub(crate) fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// The first visible visual row (see [`Self::sync_scroll`]).
+    pub(crate) fn scroll(&self) -> usize {
+        self.scroll
     }
 
     pub(crate) fn insert(&mut self, character: char) {
@@ -56,21 +68,11 @@ impl TextArea {
     }
 
     pub(crate) fn home(&mut self) {
-        self.cursor = self
-            .chars
-            .iter()
-            .rposition(|character| *character == '\n')
-            .map_or(0, |index| index + 1);
+        self.cursor = 0;
     }
 
     pub(crate) fn end(&mut self) {
-        self.cursor = self
-            .chars
-            .iter()
-            .enumerate()
-            .skip(self.cursor)
-            .find_map(|(index, character)| (*character == '\n').then_some(index))
-            .unwrap_or(self.chars.len());
+        self.cursor = self.chars.len();
     }
 
     pub(crate) fn up(&mut self) {
@@ -90,6 +92,56 @@ impl TextArea {
         if target_start == self.chars.len() && !self.chars.ends_with(&['\n']) {
             return;
         }
+        let target_end = self.line_end(target_start);
+        self.cursor = (target_start + column).min(target_end);
+    }
+
+    /// Keeps the cursor inside the visible window without re-centering on
+    /// every keystroke; records the viewport height for PageUp/PageDown.
+    pub(crate) fn sync_scroll(&mut self, width: usize, height: usize) {
+        let height = height.max(1);
+        self.viewport_height = height;
+        let (_, cursor_row) = self.visual_position(width);
+        if cursor_row < self.scroll {
+            self.scroll = cursor_row;
+        } else if cursor_row >= self.scroll + height {
+            self.scroll = cursor_row - height + 1;
+        }
+        let max_scroll = self.total_visual_rows(width).saturating_sub(height);
+        self.scroll = self.scroll.min(max_scroll);
+    }
+
+    /// Total wrapped visual rows at `width`, matching [`Self::visual_position`].
+    fn total_visual_rows(&self, width: usize) -> usize {
+        let width = width.max(1);
+        self.chars
+            .as_slice()
+            .split(|character| *character == '\n')
+            .map(|line| line.len().max(1).div_ceil(width))
+            .sum()
+    }
+
+    pub(crate) fn page_up(&mut self) {
+        let height = self.viewport_height.max(1);
+        let (column, row) = self.position();
+        if row == 0 {
+            return;
+        }
+        let target_row = row.saturating_sub(height.saturating_sub(1));
+        let target_start = self.line_start(target_row);
+        let target_end = self.line_end(target_start);
+        self.cursor = (target_start + column).min(target_end);
+    }
+
+    pub(crate) fn page_down(&mut self) {
+        let height = self.viewport_height.max(1);
+        let (column, row) = self.position();
+        let total_lines = self.chars.iter().filter(|c| **c == '\n').count() + 1;
+        if row >= total_lines.saturating_sub(1) {
+            return;
+        }
+        let target_row = (row + height.saturating_sub(1)).min(total_lines - 1);
+        let target_start = self.line_start(target_row);
         let target_end = self.line_end(target_start);
         self.cursor = (target_start + column).min(target_end);
     }
@@ -152,29 +204,93 @@ impl TextArea {
         )
     }
 
-    /// Like [`Self::visible_text`], but from highlighted lines. The wrapping
-    /// must mirror the plain version so cursor placement stays accurate.
-    pub(crate) fn visible_highlighted(
+    /// Visible text with line numbers; call [`Self::sync_scroll`] first.
+    pub(crate) fn visible_text_with_line_numbers(
+        &self,
+        width: usize,
+        height: usize,
+        line_number_width: usize,
+    ) -> Text<'static> {
+        let value = self.value();
+        let width = width.max(1);
+        let height = height.max(1);
+        let mut lines = Vec::new();
+        for (line_number, source_line) in (1..).zip(value.split('\n')) {
+            let mut line = String::new();
+            let mut line_width = 0usize;
+            let mut continuation = false;
+            for character in source_line.chars() {
+                if line_width >= width {
+                    lines.push(Self::guttered_line(
+                        &line,
+                        line_number,
+                        line_number_width,
+                        continuation,
+                    ));
+                    continuation = true;
+                    line.clear();
+                    line_width = 0;
+                }
+                line.push(character);
+                line_width += 1;
+            }
+            lines.push(Self::guttered_line(
+                &line,
+                line_number,
+                line_number_width,
+                continuation,
+            ));
+        }
+
+        let first = self.scroll.min(lines.len().saturating_sub(height));
+        Text::from(
+            lines
+                .into_iter()
+                .skip(first)
+                .take(height)
+                .map(Line::from)
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    /// Gutter-prefixed row; wrapped continuations get a blank gutter.
+    fn guttered_line(line: &str, number: usize, width: usize, continuation: bool) -> String {
+        if continuation {
+            format!("{} │ {line}", " ".repeat(width))
+        } else {
+            format!("{number:>width$} │ {line}")
+        }
+    }
+
+    /// Highlighted variant of [`Self::visible_text_with_line_numbers`].
+    pub(crate) fn visible_highlighted_with_line_numbers(
         &self,
         width: usize,
         height: usize,
         highlighted: &[Line<'static>],
+        line_number_width: usize,
     ) -> Text<'static> {
         let width = width.max(1);
+        let height = height.max(1);
+        let gutter_style = Style::default().fg(ratatui::style::Color::DarkGray);
         let mut lines: Vec<Line<'static>> = Vec::new();
-        for source_line in highlighted {
-            if source_line.width() == 0 {
-                lines.push(Line::from_iter(std::iter::empty::<Span<'static>>()));
-                continue;
-            }
+        for (line_number, source_line) in (1..).zip(highlighted.iter()) {
             let mut current = Vec::new();
             let mut line_width = 0usize;
+            let mut continuation = false;
             for span in &source_line.spans {
                 let text: &str = &span.content;
                 let mut offset = 0usize;
                 for character in text.chars() {
                     if line_width >= width {
-                        lines.push(Line::from_iter(std::mem::take(&mut current)));
+                        lines.push(Self::gutter_highlighted_line(
+                            line_number,
+                            line_number_width,
+                            continuation,
+                            std::mem::take(&mut current),
+                            gutter_style,
+                        ));
+                        continuation = true;
                         line_width = 0;
                     }
                     let end = offset + character.len_utf8();
@@ -183,11 +299,16 @@ impl TextArea {
                     line_width += 1;
                 }
             }
-            lines.push(Line::from_iter(current));
+            lines.push(Self::gutter_highlighted_line(
+                line_number,
+                line_number_width,
+                continuation,
+                current,
+                gutter_style,
+            ));
         }
 
-        let (_, cursor_row) = self.visual_position(width);
-        let first = cursor_row.saturating_sub(height.saturating_sub(1));
+        let first = self.scroll.min(lines.len().saturating_sub(height));
         Text::from(
             lines
                 .into_iter()
@@ -195,6 +316,23 @@ impl TextArea {
                 .take(height)
                 .collect::<Vec<_>>(),
         )
+    }
+
+    fn gutter_highlighted_line(
+        number: usize,
+        width: usize,
+        continuation: bool,
+        content: Vec<Span<'static>>,
+        style: Style,
+    ) -> Line<'static> {
+        let gutter_text = if continuation {
+            format!("{} │ ", " ".repeat(width))
+        } else {
+            format!("{number:>width$} │ ")
+        };
+        let mut spans = vec![Span::styled(gutter_text, style)];
+        spans.extend(content);
+        Line::from_iter(spans)
     }
 
     fn line_start(&self, row: usize) -> usize {
@@ -256,8 +394,8 @@ mod tests {
             return;
         };
         let editor = TextArea::new(&source);
-        let plain = editor.visible_text(20, 100);
-        let styled = editor.visible_highlighted(20, 100, &highlighted);
+        let plain = editor.visible_text_with_line_numbers(20, 100, 3);
+        let styled = editor.visible_highlighted_with_line_numbers(20, 100, &highlighted, 3);
         let text_of = |text: &ratatui::text::Text| {
             text.lines
                 .iter()
@@ -270,5 +408,67 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(text_of(&plain), text_of(&styled));
+    }
+
+    #[test]
+    fn scroll_stays_put_until_the_cursor_leaves_the_view() {
+        let source = (0..30)
+            .map(|i| format!("line {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut editor = TextArea::new(&source);
+        let width = 80usize;
+        let height = 10usize;
+
+        // Cursor starts at the end; sync brings the view to the bottom.
+        editor.sync_scroll(width, height);
+        let scroll_at_bottom = editor.scroll();
+        assert_eq!(scroll_at_bottom, 20); // last 10 of 30 lines
+
+        // Moving up within the visible window must NOT scroll.
+        for _ in 0..5 {
+            editor.up();
+            editor.sync_scroll(width, height);
+        }
+        assert_eq!(editor.scroll(), scroll_at_bottom);
+
+        // Moving up past the top edge scrolls the view up with the cursor.
+        for _ in 0..10 {
+            editor.up();
+            editor.sync_scroll(width, height);
+        }
+        assert!(editor.scroll() < scroll_at_bottom);
+    }
+
+    #[test]
+    fn scroll_follows_the_cursor_moving_down_past_the_view() {
+        let source = (0..30)
+            .map(|i| format!("line {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut editor = TextArea::new(&source);
+        let width = 80usize;
+        let height = 10usize;
+
+        editor.home();
+        editor.sync_scroll(width, height);
+        assert_eq!(editor.scroll(), 0);
+
+        // Move down within the first 10 lines: no scroll.
+        for _ in 0..8 {
+            editor.down();
+            editor.sync_scroll(width, height);
+        }
+        assert_eq!(editor.scroll(), 0);
+
+        // One more down takes the cursor to line 9 (still visible) -> no scroll.
+        editor.down();
+        editor.sync_scroll(width, height);
+        assert_eq!(editor.scroll(), 0);
+
+        // Past the bottom edge: view scrolls to keep the cursor visible.
+        editor.down();
+        editor.sync_scroll(width, height);
+        assert_eq!(editor.scroll(), 1);
     }
 }

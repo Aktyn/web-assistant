@@ -246,7 +246,7 @@ fn draw_workflow_fields(frame: &mut Frame<'_>, tree_area: Rect, app: &App) {
             .block(
                 common::focused_block(
                     if app.workflow_editing {
-                        " Workflow fields · e / a / d / t / c / R / u "
+                        " Workflow fields "
                     } else {
                         " Workflow structure · press e to edit "
                     },

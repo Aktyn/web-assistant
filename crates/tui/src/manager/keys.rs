@@ -503,9 +503,17 @@ impl App {
             }
             return Ok(false);
         }
+        if key.code == KeyCode::F(1) {
+            if let Err(error) = self.format_json_file() {
+                self.set_error(format!("{error:#}"));
+            }
+            return Ok(false);
+        }
         let Some(file) = &mut self.open_file else {
             return Ok(false);
         };
+        // Cursor movement only; the view scroll is synced at render time in
+        // `overlay::draw_file_editor` (which knows the real viewport height).
         if edit_key(&mut file.editor, key, TextInputKind::Text) {
             file.dirty = true;
         }
@@ -550,6 +558,14 @@ fn edit_key(editor: &mut TextArea, key: KeyEvent, input_kind: TextInputKind) -> 
         }
         KeyCode::Down => {
             editor.down();
+            false
+        }
+        KeyCode::PageUp => {
+            editor.page_up();
+            false
+        }
+        KeyCode::PageDown => {
+            editor.page_down();
             false
         }
         KeyCode::Home => {

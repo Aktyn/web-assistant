@@ -52,6 +52,32 @@ impl App {
         Ok(())
     }
 
+    /// Formats the open JSON file using `serde_json` pretty printing.
+    /// Only works for `.json` files (not `.jsonc`).
+    pub(super) fn format_json_file(&mut self) -> Result<()> {
+        let Some(open_file) = &mut self.open_file else {
+            return Ok(());
+        };
+        let extension = open_file
+            .path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or("");
+        if extension != "json" {
+            self.set_status("JSON formatting only available for .json files (not .jsonc)");
+            return Ok(());
+        }
+        let content = open_file.editor.value();
+        let value: Value =
+            serde_json::from_str(&content).context("Invalid JSON content - cannot format")?;
+        let formatted = serde_json::to_string_pretty(&value).context("Failed to format JSON")?;
+        open_file.editor = TextArea::new(&formatted);
+        open_file.dirty = true;
+        self.file_preview = Some(formatted);
+        self.set_status("JSON formatted");
+        Ok(())
+    }
+
     pub(super) async fn save_workflow(&mut self) -> Result<()> {
         let Some(entry) = self.workflows.get_mut(self.workflow_selected) else {
             bail!("No workflow is selected");
