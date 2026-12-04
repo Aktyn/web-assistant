@@ -20,7 +20,7 @@ use ratatui::{
 
 pub(crate) use palette::{get as palette, init as init_palette};
 
-pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
+pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App) {
     if terminal_is_too_small(frame.area()) {
         draw_resize_warning(frame);
         return;
@@ -46,7 +46,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
 
     if let Some(dialog) = &app.dialog {
         overlay::draw_dialog(frame, dialog);
-    } else if let Some(open_file) = &app.open_file {
+    } else if let Some(open_file) = app.open_file.as_mut() {
         overlay::draw_file_editor(frame, open_file);
     }
 }

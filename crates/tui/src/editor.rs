@@ -1,37 +1,49 @@
-use ratatui::text::{Line, Text};
+use ratatui::text::{Line, Span, Text};
 
 #[derive(Debug, Clone)]
 pub(crate) struct TextArea {
     chars: Vec<char>,
     cursor: usize,
+    revision: u64,
 }
 
 impl TextArea {
     pub(crate) fn new(value: &str) -> Self {
         let chars = value.chars().collect::<Vec<_>>();
         let cursor = chars.len();
-        Self { chars, cursor }
+        Self {
+            chars,
+            cursor,
+            revision: 0,
+        }
     }
 
     pub(crate) fn value(&self) -> String {
         self.chars.iter().collect()
     }
 
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
+
     pub(crate) fn insert(&mut self, character: char) {
         self.chars.insert(self.cursor, character);
         self.cursor += 1;
+        self.revision += 1;
     }
 
     pub(crate) fn backspace(&mut self) {
         if self.cursor > 0 {
             self.cursor -= 1;
             self.chars.remove(self.cursor);
+            self.revision += 1;
         }
     }
 
     pub(crate) fn delete(&mut self) {
         if self.cursor < self.chars.len() {
             self.chars.remove(self.cursor);
+            self.revision += 1;
         }
     }
 
@@ -140,6 +152,51 @@ impl TextArea {
         )
     }
 
+    /// Like [`Self::visible_text`], but from highlighted lines. The wrapping
+    /// must mirror the plain version so cursor placement stays accurate.
+    pub(crate) fn visible_highlighted(
+        &self,
+        width: usize,
+        height: usize,
+        highlighted: &[Line<'static>],
+    ) -> Text<'static> {
+        let width = width.max(1);
+        let mut lines: Vec<Line<'static>> = Vec::new();
+        for source_line in highlighted {
+            if source_line.width() == 0 {
+                lines.push(Line::from_iter(std::iter::empty::<Span<'static>>()));
+                continue;
+            }
+            let mut current = Vec::new();
+            let mut line_width = 0usize;
+            for span in &source_line.spans {
+                let text: &str = &span.content;
+                let mut offset = 0usize;
+                for character in text.chars() {
+                    if line_width >= width {
+                        lines.push(Line::from_iter(std::mem::take(&mut current)));
+                        line_width = 0;
+                    }
+                    let end = offset + character.len_utf8();
+                    current.push(Span::styled(text[offset..end].to_string(), span.style));
+                    offset = end;
+                    line_width += 1;
+                }
+            }
+            lines.push(Line::from_iter(current));
+        }
+
+        let (_, cursor_row) = self.visual_position(width);
+        let first = cursor_row.saturating_sub(height.saturating_sub(1));
+        Text::from(
+            lines
+                .into_iter()
+                .skip(first)
+                .take(height)
+                .collect::<Vec<_>>(),
+        )
+    }
+
     fn line_start(&self, row: usize) -> usize {
         if row == 0 {
             return 0;
@@ -184,5 +241,34 @@ mod tests {
         let editor = TextArea::new("first\nsecond\nthird");
         assert_eq!(editor.visual_position(20), (5, 2));
         assert_eq!(editor.visual_position(5), (0, 4));
+    }
+
+    #[test]
+    fn highlighted_wrapping_matches_plain_wrapping() {
+        let source = format!("const a = 1;\n{}", "b".repeat(50));
+        let highlighted =
+            crate::highlighter::highlighted_lines(source.as_str(), std::path::Path::new("x.js"));
+        assert!(
+            highlighted.is_some(),
+            "js syntax should be available in the default syntect set"
+        );
+        let Some(highlighted) = highlighted else {
+            return;
+        };
+        let editor = TextArea::new(&source);
+        let plain = editor.visible_text(20, 100);
+        let styled = editor.visible_highlighted(20, 100, &highlighted);
+        let text_of = |text: &ratatui::text::Text| {
+            text.lines
+                .iter()
+                .map(|line| {
+                    line.spans.iter().fold(String::new(), |mut acc, span| {
+                        acc.push_str(&span.content);
+                        acc
+                    })
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(text_of(&plain), text_of(&styled));
     }
 }

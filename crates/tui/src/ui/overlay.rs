@@ -118,7 +118,7 @@ pub(super) fn draw_dialog(frame: &mut Frame<'_>, dialog: &Dialog) {
     }
 }
 
-pub(super) fn draw_file_editor(frame: &mut Frame<'_>, open_file: &OpenFile) {
+pub(super) fn draw_file_editor(frame: &mut Frame<'_>, open_file: &mut OpenFile) {
     let area = frame.area().inner(ratatui::layout::Margin::new(1, 1));
     frame.render_widget(Clear, area);
     let palette = ui::palette();
@@ -132,14 +132,33 @@ pub(super) fn draw_file_editor(frame: &mut Frame<'_>, open_file: &OpenFile) {
         .style(palette.background_style);
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let content = open_file
-        .editor
-        .visible_text(inner.width as usize, inner.height as usize);
+    refresh_highlighted_cache(open_file);
+    let content = if let Some(highlighted) = &open_file.highlighted {
+        open_file
+            .editor
+            .visible_highlighted(inner.width as usize, inner.height as usize, highlighted)
+    } else {
+        open_file
+            .editor
+            .visible_text(inner.width as usize, inner.height as usize)
+    };
     frame.render_widget(
         Paragraph::new(content).style(palette.style.bg(popup_background())),
         inner,
     );
     place_cursor(frame, inner, &open_file.editor);
+}
+
+fn refresh_highlighted_cache(open_file: &mut OpenFile) {
+    if open_file.highlighted.is_some()
+        && open_file.editor.revision() == open_file.highlighted_revision
+    {
+        return;
+    }
+    let content = open_file.editor.value();
+    let path = open_file.path.clone();
+    open_file.highlighted = crate::highlighter::highlighted_lines(&content, &path);
+    open_file.highlighted_revision = open_file.editor.revision();
 }
 
 fn place_cursor(frame: &mut Frame<'_>, area: Rect, editor: &TextArea) {

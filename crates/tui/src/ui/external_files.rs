@@ -1,3 +1,4 @@
+use crate::highlighter::highlight_code;
 use crate::manager::App;
 use crate::ui::{self, common};
 use ratatui::{
@@ -57,19 +58,31 @@ pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             .scroll((u16::try_from(app.file_scroll).unwrap_or(u16::MAX), 0)),
         list_area,
     );
-    let preview = app.file_preview.as_deref().unwrap_or(
-        "Open a file to edit JavaScript scripts or JSON data arrays. Ctrl+S saves changes.",
-    );
-    let preview_title = app
-        .files
-        .get(app.file_selected)
-        .and_then(|path| path.file_name())
-        .map_or_else(
-            || " Preview ".to_string(),
-            |name| format!(" Preview · {} ", name.to_string_lossy()),
+    let (preview_content, preview_title) = if let Some(path) = app.files.get(app.file_selected) {
+        let name = path.file_name().map_or_else(
+            || "Preview".to_string(),
+            |n| n.to_string_lossy().to_string(),
         );
+        if let Some(content) = app.file_preview.as_deref() {
+            (highlight_code(content, path), format!(" Preview · {name} "))
+        } else {
+            (
+                Text::from(
+                    "Open a file to edit JavaScript scripts or JSON data arrays. Ctrl+S saves changes.",
+                ),
+                format!(" Preview · {name} "),
+            )
+        }
+    } else {
+        (
+            Text::from(
+                "Open a file to edit JavaScript scripts or JSON data arrays. Ctrl+S saves changes.",
+            ),
+            " Preview ".to_string(),
+        )
+    };
     frame.render_widget(
-        Paragraph::new(preview)
+        Paragraph::new(preview_content)
             .block(
                 Block::new()
                     .borders(Borders::ALL & !Borders::RIGHT)

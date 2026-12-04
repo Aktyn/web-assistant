@@ -18,6 +18,8 @@ impl App {
             path,
             editor: TextArea::new(&content),
             dirty: false,
+            highlighted: None,
+            highlighted_revision: 0,
         });
         Ok(())
     }

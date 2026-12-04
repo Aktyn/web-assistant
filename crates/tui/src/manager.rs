@@ -8,6 +8,7 @@ use anyhow::{Context, Result};
 use crossterm::event::{self, Event, KeyEventKind};
 use progress::ProgressNode;
 use ratatui::DefaultTerminal;
+use ratatui::text::Line;
 use serde_json::Value;
 use std::{
     collections::HashSet,
@@ -37,6 +38,8 @@ pub(super) struct OpenFile {
     pub(super) path: PathBuf,
     pub(super) editor: TextArea,
     pub(super) dirty: bool,
+    pub(super) highlighted: Option<Vec<Line<'static>>>,
+    pub(super) highlighted_revision: u64,
 }
 
 #[derive(Debug)]
@@ -466,7 +469,7 @@ async fn run(terminal: &mut DefaultTerminal, mut app: App) -> Result<()> {
         app.tree_visible_lines = usize::from(terminal_size.height.saturating_sub(14).max(1));
         app.keep_tree_selection_visible();
         app.process_run_events();
-        terminal.draw(|frame| crate::ui::draw(frame, &app))?;
+        terminal.draw(|frame| crate::ui::draw(frame, &mut app))?;
         if event::poll(Duration::from_millis(50))?
             && let Event::Key(key) = event::read()?
             && key.kind == KeyEventKind::Press
@@ -868,6 +871,8 @@ mod tests {
             path: workflow_path,
             editor: TextArea::new(r#"{"name":"After","steps":[]}"#),
             dirty: true,
+            highlighted: None,
+            highlighted_revision: 0,
         });
 
         app.save_open_file().await?;
