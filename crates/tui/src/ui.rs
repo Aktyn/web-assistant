@@ -144,22 +144,7 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &App) {
             push_hint(&mut first_line, "d", "delete", !app.files.is_empty());
             push_hint(&mut first_line, "q", "quit", true);
         }
-        Screen::Monitor => {
-            let running = app
-                .run
-                .as_ref()
-                .is_some_and(|run| matches!(run.state.as_str(), "Running" | "Stopping…"));
-            push_hint(
-                &mut first_line,
-                "r",
-                "run selected",
-                !running && !app.workflows.is_empty(),
-            );
-            push_hint(&mut first_line, "x", "stop", running);
-            push_hint(&mut first_line, "Tab", "focus pane", true);
-            push_hint(&mut first_line, "↑↓", "scroll", true);
-            push_hint(&mut first_line, "q", "quit", true);
-        }
+        Screen::Monitor => push_monitor_hints(&mut first_line, app),
     }
 
     let palette = ui::palette();
@@ -185,6 +170,24 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &App) {
         ),
         area,
     );
+}
+
+fn push_monitor_hints(hints: &mut Vec<Span<'static>>, app: &App) {
+    let running = app
+        .run
+        .as_ref()
+        .is_some_and(|run| matches!(run.state.as_str(), "Running" | "Stopping…"));
+    push_hint(
+        hints,
+        "r",
+        "run selected",
+        !running && !app.workflows.is_empty(),
+    );
+    push_hint(hints, "x", "stop", running);
+    push_hint(hints, "c", "collapse", app.can_toggle_progress_collapse());
+    push_hint(hints, "Tab", "focus pane", true);
+    push_hint(hints, "↑↓", "select/scroll", true);
+    push_hint(hints, "q", "quit", true);
 }
 
 fn push_hint(hints: &mut Vec<Span<'static>>, key: &str, action: &str, enabled: bool) {

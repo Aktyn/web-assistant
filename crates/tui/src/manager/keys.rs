@@ -418,6 +418,8 @@ impl App {
     }
 
     async fn handle_monitor_key(&mut self, key: KeyEvent) -> Result<()> {
+        use super::MonitorFocus;
+
         match key.code {
             KeyCode::Char('r') => {
                 if self.run.as_ref().is_some_and(|run| run.state == "Running") {
@@ -438,32 +440,43 @@ impl App {
                 }
             }
             KeyCode::Tab => {
-                self.context_focused = !self.context_focused;
-                self.set_status(if self.context_focused {
-                    "Current context focused; use ↑/↓ to scroll."
-                } else {
-                    "Progress history focused; use ↑/↓ to browse events."
+                self.monitor_focus = match self.monitor_focus {
+                    MonitorFocus::Progress => MonitorFocus::Details,
+                    MonitorFocus::Details => MonitorFocus::Context,
+                    MonitorFocus::Context => MonitorFocus::Progress,
+                };
+                self.set_status(match self.monitor_focus {
+                    MonitorFocus::Progress => "Progress history focused; use ↑/↓ to select items.",
+                    MonitorFocus::Details => "Selected step details focused; use ↑/↓ to scroll.",
+                    MonitorFocus::Context => {
+                        "Selected context snapshot focused; use ↑/↓ to scroll."
+                    }
                 });
             }
-            KeyCode::Up if self.context_focused => {
-                self.context_scroll = self.context_scroll.saturating_sub(1);
+            KeyCode::Up | KeyCode::Char('k') => match self.monitor_focus {
+                MonitorFocus::Progress => self.move_progress_selection(-1),
+                MonitorFocus::Details => {
+                    self.detail_scroll = self.detail_scroll.saturating_sub(1);
+                }
+                MonitorFocus::Context => {
+                    self.context_scroll = self.context_scroll.saturating_sub(1);
+                }
+            },
+            KeyCode::Down | KeyCode::Char('j') => match self.monitor_focus {
+                MonitorFocus::Progress => self.move_progress_selection(1),
+                MonitorFocus::Details => {
+                    self.detail_scroll = self.detail_scroll.saturating_add(1);
+                }
+                MonitorFocus::Context => {
+                    self.context_scroll = self.context_scroll.saturating_add(1);
+                }
+            },
+            KeyCode::Char('c') | KeyCode::Enter
+                if self.monitor_focus == MonitorFocus::Progress
+                    && !self.toggle_progress_collapse() =>
+            {
+                self.set_status("Selected progress item has no collapsible children.");
             }
-            KeyCode::Down if self.context_focused => {
-                self.context_scroll = self.context_scroll.saturating_add(1);
-            }
-            KeyCode::Up => {
-                let maximum_offset = self.run.as_ref().map_or(0, |run| {
-                    run.events
-                        .iter()
-                        .map(|event| event.text.chars().count())
-                        .sum()
-                });
-                self.progress_scroll = self
-                    .progress_scroll
-                    .saturating_add(1)
-                    .min(u16::try_from(maximum_offset).unwrap_or(u16::MAX));
-            }
-            KeyCode::Down => self.progress_scroll = self.progress_scroll.saturating_sub(1),
             _ => {}
         }
         Ok(())

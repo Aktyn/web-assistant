@@ -1,61 +1,89 @@
+use crate::{
+    manager::{
+        App, MonitorFocus,
+        progress::{ProgressRow, ProgressStatus},
+    },
+    ui,
+};
 use ratatui::{
     Frame,
     layout::Rect,
+    style::Style,
     text::{Line, Span, Text},
-    widgets::{Borders, Padding, Paragraph, Wrap},
+    widgets::{Borders, List, ListItem, ListState},
 };
 
 use super::common;
-use crate::{manager::App, ui};
 
-pub(super) fn render_progress_history(frame: &mut Frame, area: Rect, app: &App) {
+pub(super) fn render_progress_history(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let palette = ui::palette();
-    let run_state = app.run.as_ref();
-    let mut progress = Vec::new();
-    if let Some(run) = run_state {
-        progress.extend(run.events.iter().map(|event| {
-            Line::from(Span::styled(
-                event.text.clone(),
-                if event.in_progress {
-                    palette.foreground
-                } else if event.is_error {
-                    palette.error_foreground
-                } else {
-                    palette.success_foreground
-                },
-            ))
-        }));
+    let rows = app.progress_rows();
+    let selected_path = app
+        .run
+        .as_ref()
+        .and_then(|run| run.selected_progress.as_ref());
+    let selected = selected_path.and_then(|path| rows.iter().position(|row| row.path == *path));
+    let items = if rows.is_empty() {
+        vec![ListItem::new("Progress events will appear here.")]
     } else {
-        progress.push(Line::from("Progress events will appear here."));
-    }
-    let content_width = usize::from(area.width.saturating_sub(2)).max(1);
-    let total_lines = visual_line_count(&progress, content_width);
-    let visible_lines = usize::from(area.height.saturating_sub(2));
-    let scroll =
-        history_scroll_offset(total_lines, visible_lines, usize::from(app.progress_scroll));
-    frame.render_widget(
-        Paragraph::new(Text::from(progress))
+        rows.iter()
+            .map(|row| progress_item(row, area.width.saturating_sub(6), palette.style))
+            .collect()
+    };
+    let mut state = ListState::default();
+    state.select(selected);
+    frame.render_stateful_widget(
+        List::new(items)
             .block(
-                common::focused_block(" Progress history ", !app.context_focused)
-                    .borders(Borders::TOP | Borders::BOTTOM)
-                    .padding(Padding::horizontal(1)),
+                common::focused_block(
+                    " Progress history ",
+                    app.monitor_focus == MonitorFocus::Progress,
+                )
+                .borders(Borders::ALL & !Borders::LEFT),
             )
-            .scroll((u16::try_from(scroll).unwrap_or(u16::MAX), 0))
-            .wrap(Wrap { trim: false }),
+            .highlight_symbol("▸ ")
+            .highlight_style(palette.style.fg(palette.accent).bold())
+            .style(palette.style),
         area,
+        &mut state,
     );
 }
 
-fn visual_line_count(lines: &[Line<'_>], width: usize) -> usize {
-    let width = width.max(1);
-    lines
-        .iter()
-        .map(|line| line.width().max(1).div_ceil(width))
-        .sum()
-}
-
-fn history_scroll_offset(total_lines: usize, visible_lines: usize, from_bottom: usize) -> usize {
-    total_lines
-        .saturating_sub(visible_lines)
-        .saturating_sub(from_bottom)
+fn progress_item(row: &ProgressRow, width: u16, base_style: Style) -> ListItem<'static> {
+    let palette = ui::palette();
+    let indentation = "  ".repeat(row.depth.min(20));
+    let branch = if !row.has_children {
+        "• "
+    } else if row.collapsed {
+        "▸ "
+    } else {
+        "▾ "
+    };
+    let (marker, status_style) = match row.status {
+        ProgressStatus::Running => ("▶", palette.style.fg(palette.accent).bold()),
+        ProgressStatus::Completed => ("✓", palette.style.fg(palette.success_foreground)),
+        ProgressStatus::Failed => ("✗", palette.style.fg(palette.error_foreground)),
+        ProgressStatus::Stopped => ("■", palette.style.fg(palette.muted_foreground)),
+    };
+    let title_prefix = format!("{indentation}{marker} {branch}");
+    let title_width =
+        width.saturating_sub(u16::try_from(title_prefix.chars().count()).unwrap_or(u16::MAX));
+    let title = common::truncate_to_width(&row.title, title_width);
+    let mut lines = vec![Line::from(vec![
+        Span::styled(title_prefix, status_style),
+        Span::styled(title, base_style),
+    ])];
+    if !row.detail.is_empty() {
+        let detail_prefix = format!("{indentation}    ");
+        let detail_width =
+            width.saturating_sub(u16::try_from(detail_prefix.chars().count()).unwrap_or(u16::MAX));
+        lines.push(Line::from(vec![
+            Span::raw(detail_prefix),
+            Span::styled(
+                common::truncate_to_width(&row.detail, detail_width),
+                palette.muted_foreground,
+            ),
+        ]));
+    }
+    ListItem::new(Text::from(lines)).style(base_style)
 }

@@ -8,22 +8,29 @@ use serde_json::Value;
 use std::fmt::Write as _;
 
 use super::common;
-use crate::{manager::App, ui};
+use crate::{
+    manager::{App, MonitorFocus},
+    ui,
+};
 
-pub(super) fn render_current_context(frame: &mut Frame, area: Rect, app: &App) {
-    let run_state = app.run.as_ref();
-    let context = run_state.map_or_else(Vec::new, |run| context_lines(&run.context));
-    let context = if context.is_empty() {
-        Text::from("Context appears here as the workflow runs.")
-    } else {
-        Text::from(context)
-    };
+pub(super) fn render_selected_context(frame: &mut Frame<'_>, area: Rect, app: &App) {
+    let node = app.selected_progress_node();
+    let context = node
+        .map(|node| &node.context)
+        .or_else(|| app.run.as_ref().map(|run| &run.context));
+    let text = context.map_or_else(
+        || Text::from("Select a progress item to inspect its context snapshot."),
+        |context| Text::from(context_lines(context)),
+    );
     frame.render_widget(
-        Paragraph::new(context)
+        Paragraph::new(text)
             .block(
-                common::focused_block(" Current context ", app.context_focused)
-                    .borders(Borders::TOP | Borders::BOTTOM)
-                    .padding(Padding::horizontal(1)),
+                common::focused_block(
+                    " Context snapshot ",
+                    app.monitor_focus == MonitorFocus::Context,
+                )
+                .borders(Borders::ALL & !Borders::RIGHT)
+                .padding(Padding::horizontal(1)),
             )
             .wrap(Wrap { trim: false })
             .scroll((app.context_scroll, 0)),

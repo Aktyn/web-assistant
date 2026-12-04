@@ -3,7 +3,7 @@ use crate::{
     editor::TextArea,
     manager::{Dialog, OpenFile},
 };
-use ratatui::layout::{HorizontalAlignment, Size};
+use ratatui::layout::HorizontalAlignment;
 use ratatui::widgets::Padding;
 use ratatui::{
     Frame,
@@ -100,14 +100,19 @@ pub(super) fn draw_dialog(frame: &mut Frame<'_>, dialog: &Dialog) {
                         .title_alignment(HorizontalAlignment::Center)
                         .border_style(palette.warning_foreground)
                         .padding(Padding::uniform(1))
-                        .style(palette.background_style),
+                        .style(palette.style.bg(popup_background())),
                 );
             let lines_count = paragraph.line_count(area.width - 2);
-            let resized_area = area.resize(Size::new(
-                area.width,
-                u16::try_from(lines_count).unwrap_or(u16::MAX),
-            ));
+            let popup_height = u16::try_from(lines_count)
+                .unwrap_or(u16::MAX)
+                .saturating_add(4)
+                .max(5);
+            let resized_area = centered(frame.area(), area.width, popup_height);
             frame.render_widget(Clear, resized_area);
+            frame.render_widget(
+                Block::default().style(palette.style.bg(popup_background())),
+                resized_area,
+            );
             frame.render_widget(paragraph, resized_area);
         }
     }

@@ -6,4 +6,6 @@ mod workflow_runtime;
 pub mod workflow_data;
 pub use workflow::*;
 pub use workflow_loader::*;
-pub use workflow_runtime::{FailedWorkflow, StepProgress, SuccessfullWorkflow, WorkflowUpdate};
+pub use workflow_runtime::{
+    FailedWorkflow, ProgressPathSegment, StepProgress, SuccessfullWorkflow, WorkflowUpdate,
+};

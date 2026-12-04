@@ -1,10 +1,12 @@
 mod edit;
 mod keys;
+pub(crate) mod progress;
 mod run;
 
 use crate::{data, editor::TextArea, tree::TreeRow, ui};
 use anyhow::{Context, Result};
 use crossterm::event::{self, Event, KeyEventKind};
+use progress::ProgressNode;
 use ratatui::DefaultTerminal;
 use serde_json::Value;
 use std::{
@@ -21,6 +23,13 @@ pub(super) enum Screen {
     Workflows,
     Files,
     Monitor,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MonitorFocus {
+    Progress,
+    Details,
+    Context,
 }
 
 #[derive(Debug)]
@@ -86,38 +95,14 @@ pub(super) enum RunEvent {
     Finished(Result<bool, String>),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct ProgressStep {
-    index: usize,
-    label: String,
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct RunProgressEntry {
-    pub(super) text: String,
-    pub(super) is_error: bool,
-    step: Option<ProgressStep>,
-    pub(super) in_progress: bool,
-}
-
-impl RunProgressEntry {
-    fn message(text: impl Into<String>) -> Self {
-        Self {
-            text: text.into(),
-            is_error: false,
-            step: None,
-            in_progress: false,
-        }
-    }
-}
-
 #[derive(Debug)]
 pub(super) struct RunState {
     pub(super) name: String,
     pub(super) current_step: String,
     pub(super) state: String,
     pub(super) context: Value,
-    pub(super) events: Vec<RunProgressEntry>,
+    pub(super) progress: Vec<ProgressNode>,
+    pub(super) selected_progress: Option<Vec<workflow::ProgressPathSegment>>,
     pub(super) error: Option<String>,
 }
 
@@ -142,9 +127,9 @@ pub(super) struct App {
     pub(super) status: String,
     pub(super) status_is_error: bool,
     pub(super) run: Option<RunState>,
-    pub(super) progress_scroll: u16,
+    pub(super) detail_scroll: u16,
     pub(super) context_scroll: u16,
-    pub(super) context_focused: bool,
+    pub(super) monitor_focus: MonitorFocus,
     run_receiver: Option<UnboundedReceiver<RunEvent>>,
     run_stop: Option<Arc<AtomicBool>>,
 }
@@ -179,9 +164,9 @@ impl App {
             status: "Welcome. Use the key hints below to navigate.".to_string(),
             status_is_error: false,
             run: None,
-            progress_scroll: 0,
+            detail_scroll: 0,
             context_scroll: 0,
-            context_focused: false,
+            monitor_focus: MonitorFocus::Progress,
             run_receiver: None,
             run_stop: None,
         })
@@ -525,9 +510,9 @@ mod tests {
             status: String::new(),
             status_is_error: false,
             run: None,
-            progress_scroll: 0,
+            detail_scroll: 0,
             context_scroll: 0,
-            context_focused: false,
+            monitor_focus: MonitorFocus::Progress,
             run_receiver: None,
             run_stop: None,
         }

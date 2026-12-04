@@ -2,7 +2,7 @@ use anyhow::Result;
 use std::ops::ControlFlow;
 use std::path::Path;
 
-use super::step;
+use super::{ProgressPathSegment, StepProgress, step};
 
 impl super::RunningWorkflow {
     #[allow(clippy::unused_self)]
@@ -10,6 +10,7 @@ impl super::RunningWorkflow {
         &self,
         step: &step::RunProcedureStep,
         workflow_file_path: &Path,
+        execution_path: &[ProgressPathSegment],
         on_step: &mut impl FnMut(super::WorkflowUpdate) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>> {
         if let Some(procedure) = self
@@ -18,7 +19,44 @@ impl super::RunningWorkflow {
             .iter()
             .find(|p| p.name == step.procedure)
         {
-            return Box::pin(self.run_steps(&procedure.steps, workflow_file_path, on_step)).await;
+            let parent_step = step::WorkflowStepType::RunProcedure(step.clone());
+            let mut procedure_path = execution_path.to_vec();
+            procedure_path.push(ProgressPathSegment::Procedure {
+                name: procedure.name.clone(),
+            });
+            if self
+                .notify_group_progress(
+                    StepProgress::GroupStarted,
+                    &procedure_path,
+                    &parent_step,
+                    on_step,
+                )
+                .await
+            {
+                return Ok(ControlFlow::Break(()));
+            }
+            let result = Box::pin(self.run_steps(
+                &procedure.steps,
+                workflow_file_path,
+                &procedure_path,
+                on_step,
+            ))
+            .await?;
+            if result.is_break() {
+                return Ok(result);
+            }
+            if self
+                .notify_group_progress(
+                    StepProgress::GroupCompleted,
+                    &procedure_path,
+                    &parent_step,
+                    on_step,
+                )
+                .await
+            {
+                return Ok(ControlFlow::Break(()));
+            }
+            return Ok(ControlFlow::Continue(()));
         }
 
         Err(anyhow::anyhow!(
@@ -59,7 +97,7 @@ mod tests {
             procedure: "nonexistent".to_string(),
         };
         let result = runner
-            .run_procedure(&step, Path::new("/tmp/test.json"), &mut |_| {
+            .run_procedure(&step, Path::new("/tmp/test.json"), &[], &mut |_| {
                 ControlFlow::Continue(())
             })
             .await;
@@ -76,7 +114,7 @@ mod tests {
             procedure: "".to_string(),
         };
         let result = runner
-            .run_procedure(&step, Path::new("/tmp/test.json"), &mut |_| {
+            .run_procedure(&step, Path::new("/tmp/test.json"), &[], &mut |_| {
                 ControlFlow::Continue(())
             })
             .await;
@@ -101,7 +139,7 @@ mod tests {
         };
         // Should succeed (empty steps list) even though we can't exercise browser steps
         let result = runner
-            .run_procedure(&step, Path::new("/tmp/test.json"), &mut |_| {
+            .run_procedure(&step, Path::new("/tmp/test.json"), &[], &mut |_| {
                 ControlFlow::Continue(())
             })
             .await;
@@ -124,7 +162,7 @@ mod tests {
             procedure: "proc_b".to_string(),
         };
         let result = runner
-            .run_procedure(&step, Path::new("/tmp/test.json"), &mut |_| {
+            .run_procedure(&step, Path::new("/tmp/test.json"), &[], &mut |_| {
                 ControlFlow::Continue(())
             })
             .await;
