@@ -10,7 +10,7 @@ use ratatui::{
     layout::{Constraint, Layout, Rect, Spacing},
 };
 
-pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
+pub(super) fn draw(frame: &mut Frame<'_>, area: Rect, app: &mut App) {
     let [summary_area, body_area] = Layout::vertical([Constraint::Length(4), Constraint::Fill(1)])
         .spacing(Spacing::Overlap(1))
         .areas(area);

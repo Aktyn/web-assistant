@@ -75,6 +75,7 @@ impl App {
         });
         self.detail_scroll = 0;
         self.context_scroll = 0;
+        self.progress_list_state = ratatui::widgets::ListState::default();
         self.monitor_focus = MonitorFocus::Progress;
         self.run_receiver = Some(receiver);
         self.run_stop = Some(stop);

@@ -9,6 +9,7 @@ use crossterm::event::{self, Event, KeyEventKind};
 use progress::ProgressNode;
 use ratatui::DefaultTerminal;
 use ratatui::text::Line;
+use ratatui::widgets::ListState;
 use serde_json::Value;
 use std::{
     collections::HashSet,
@@ -133,6 +134,7 @@ pub(super) struct App {
     pub(super) detail_scroll: u16,
     pub(super) context_scroll: u16,
     pub(super) monitor_focus: MonitorFocus,
+    pub(super) progress_list_state: ListState,
     run_receiver: Option<UnboundedReceiver<RunEvent>>,
     run_stop: Option<Arc<AtomicBool>>,
 }
@@ -170,6 +172,7 @@ impl App {
             detail_scroll: 0,
             context_scroll: 0,
             monitor_focus: MonitorFocus::Progress,
+            progress_list_state: ListState::default(),
             run_receiver: None,
             run_stop: None,
         })
@@ -516,6 +519,7 @@ mod tests {
             detail_scroll: 0,
             context_scroll: 0,
             monitor_focus: MonitorFocus::Progress,
+            progress_list_state: ListState::default(),
             run_receiver: None,
             run_stop: None,
         }
@@ -1051,6 +1055,54 @@ mod tests {
         assert_eq!(app.tree_scroll, 1);
         app.select_tree_row(0);
         assert_eq!(app.tree_scroll, 0);
+    }
+
+    #[test]
+    fn progress_history_scroll_waits_until_selection_leaves_the_viewport() -> Result<()> {
+        let mut app = test_app();
+        app.screen = Screen::Monitor;
+        app.run = Some(RunState {
+            name: "test".to_string(),
+            current_step: String::new(),
+            state: "Running".to_string(),
+            context: Value::Null,
+            progress: Vec::new(),
+            selected_progress: None,
+            error: None,
+        });
+        for index in 0..24 {
+            progress::apply_update(
+                app.run.as_mut().context("Run state was not initialized")?,
+                &WorkflowUpdate {
+                    progress: workflow::StepProgress::StepStarted { index },
+                    path: vec![workflow::ProgressPathSegment::Step { index }],
+                    step: workflow::workflow_data::step::WorkflowStepType::Wait(
+                        workflow::workflow_data::step::WaitStep { duration: 1 },
+                    ),
+                    context: Value::Null,
+                },
+            );
+        }
+
+        let backend = ratatui::backend::TestBackend::new(100, 30);
+        let mut terminal = ratatui::Terminal::new(backend)?;
+        terminal.draw(|frame| crate::ui::draw(frame, &mut app))?;
+        let offset_at_bottom = app.progress_list_state.offset();
+        assert!(offset_at_bottom > 0);
+
+        let mut selected = 23;
+        while selected > offset_at_bottom {
+            app.move_progress_selection(-1);
+            selected -= 1;
+            terminal.draw(|frame| crate::ui::draw(frame, &mut app))?;
+            assert_eq!(app.progress_list_state.offset(), offset_at_bottom);
+        }
+
+        app.move_progress_selection(-1);
+        terminal.draw(|frame| crate::ui::draw(frame, &mut app))?;
+        assert!(app.progress_list_state.offset() < offset_at_bottom);
+
+        Ok(())
     }
 
     #[test]

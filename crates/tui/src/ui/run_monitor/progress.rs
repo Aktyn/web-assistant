@@ -10,12 +10,12 @@ use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span, Text},
-    widgets::{Borders, List, ListItem, ListState},
+    widgets::{Borders, List, ListItem},
 };
 
 use super::common;
 
-pub(super) fn render_progress_history(frame: &mut Frame<'_>, area: Rect, app: &App) {
+pub(super) fn render_progress_history(frame: &mut Frame<'_>, area: Rect, app: &mut App) {
     let palette = ui::palette();
     let rows = app.progress_rows();
     let selected_path = app
@@ -30,8 +30,7 @@ pub(super) fn render_progress_history(frame: &mut Frame<'_>, area: Rect, app: &A
             .map(|row| progress_item(row, area.width.saturating_sub(6), palette.style))
             .collect()
     };
-    let mut state = ListState::default();
-    state.select(selected);
+    app.progress_list_state.select(selected);
     frame.render_stateful_widget(
         List::new(items)
             .block(
@@ -45,7 +44,7 @@ pub(super) fn render_progress_history(frame: &mut Frame<'_>, area: Rect, app: &A
             .highlight_style(palette.style.fg(palette.accent).bold())
             .style(palette.style),
         area,
-        &mut state,
+        &mut app.progress_list_state,
     );
 }
 
