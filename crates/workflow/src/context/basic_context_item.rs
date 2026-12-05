@@ -43,22 +43,24 @@ mod tests {
     }
 
     #[test]
-    fn test_basic_context_item_update_simple_path() {
+    fn test_basic_context_item_update_simple_path() -> anyhow::Result<()> {
         let mut item = BasicContextItem::new(serde_json::json!({"a": 1}));
         let path: PropertyPath = vec!["a"];
-        let _result = item.update(&path, &serde_json::json!(42)).unwrap();
+        item.update(&path, &serde_json::json!(42))?;
         assert_eq!(item.get_data(), &serde_json::json!({"a": 42}));
+        Ok(())
     }
 
     #[test]
-    fn test_basic_context_item_update_nested_path() {
+    fn test_basic_context_item_update_nested_path() -> anyhow::Result<()> {
         let mut item = BasicContextItem::new(serde_json::json!({"user": {"name": "old"}}));
         let path: PropertyPath = vec!["user", "name"];
-        let _result = item.update(&path, &serde_json::json!("new")).unwrap();
+        item.update(&path, &serde_json::json!("new"))?;
         assert_eq!(
             item.get_data(),
             &serde_json::json!({"user": {"name": "new"}})
         );
+        Ok(())
     }
 
     #[test]

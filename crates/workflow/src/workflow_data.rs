@@ -69,16 +69,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_workflow_data_deserialize_minimal() {
+    fn test_workflow_data_deserialize_minimal() -> anyhow::Result<()> {
         let json = r#"{"name":"Minimal","steps":[]}"#;
-        let data: WorkflowData = serde_json::from_str(json).unwrap();
+        let data: WorkflowData = serde_json::from_str(json)?;
         assert_eq!(data.name, "Minimal");
         assert!(data.description.is_none());
         assert!(data.steps.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn test_workflow_data_deserialize_with_steps() {
+    fn test_workflow_data_deserialize_with_steps() -> anyhow::Result<()> {
         let json = r#"{
             "name":"Full",
             "description":"desc",
@@ -87,10 +88,11 @@ mod tests {
                 {"type":"agent","task":"do something"}
             ]
         }"#;
-        let data: WorkflowData = serde_json::from_str(json).unwrap();
+        let data: WorkflowData = serde_json::from_str(json)?;
         assert_eq!(data.name, "Full");
         assert_eq!(data.description.as_deref(), Some("desc"));
         assert_eq!(data.steps.len(), 2);
+        Ok(())
     }
 
     #[test]

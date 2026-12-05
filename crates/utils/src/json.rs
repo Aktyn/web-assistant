@@ -63,22 +63,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_read_json_files_empty_directory() {
-        let tmp = tempfile::tempdir().unwrap();
-        let result = read_json_files(tmp.path()).await.unwrap();
+    async fn test_read_json_files_empty_directory() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let result = read_json_files(tmp.path()).await?;
         assert!(result.is_empty());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_read_json_files_finds_json_files() {
-        let tmp = tempfile::tempdir().unwrap();
-        std::fs::write(tmp.path().join("a.json"), "{}").unwrap();
-        std::fs::write(tmp.path().join("b.jsonc"), "{}").unwrap();
-        std::fs::write(tmp.path().join("c.txt"), "hello").unwrap();
+    async fn test_read_json_files_finds_json_files() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        std::fs::write(tmp.path().join("a.json"), "{}")?;
+        std::fs::write(tmp.path().join("b.jsonc"), "{}")?;
+        std::fs::write(tmp.path().join("c.txt"), "hello")?;
 
-        let result = read_json_files(tmp.path()).await.unwrap();
+        let result = read_json_files(tmp.path()).await?;
         // Both .json and .jsonc files should be returned (not .txt or directories)
-        let names: Vec<_> = result.iter().map(|e| e.file_name()).collect();
+        let names: Vec<_> = result.iter().map(DirEntry::file_name).collect();
         assert!(
             names
                 .iter()
@@ -94,40 +95,41 @@ mod tests {
                 .iter()
                 .any(|n| n.to_string_lossy().as_bytes() == b"c.txt")
         );
+        Ok(())
     }
 
     #[test]
     fn test_json_parse_valid_json_object() {
         let v = json_parse(r#"{"key":"value"}"#);
         assert!(v.is_object());
-        assert_eq!(v.get("key").unwrap().as_str().unwrap(), "value");
+        assert_eq!(v.get("key").and_then(|x| x.as_str()), Some("value"));
     }
 
     #[test]
     fn test_json_parse_valid_json_array() {
         let v = json_parse("[1, 2, 3]");
         assert!(v.is_array());
-        assert_eq!(v[0].as_u64().unwrap(), 1);
+        assert_eq!(v[0].as_u64(), Some(1));
     }
 
     #[test]
     fn test_json_parse_string_fallback_for_invalid_json() {
         let v = json_parse("not valid json at all");
         assert!(v.is_string());
-        assert_eq!(v.as_str().unwrap(), "not valid json at all");
+        assert_eq!(v.as_str(), Some("not valid json at all"));
     }
 
     #[test]
     fn test_json_parse_numeric_string() {
         let v = json_parse("42");
         assert!(v.is_number());
-        assert_eq!(v.as_i64().unwrap(), 42);
+        assert_eq!(v.as_i64(), Some(42));
     }
 
     #[test]
     fn test_json_parse_bool_string() {
         let v = json_parse("true");
         assert!(v.is_boolean());
-        assert_eq!(v.as_bool().unwrap(), true);
+        assert_eq!(v.as_bool(), Some(true));
     }
 }

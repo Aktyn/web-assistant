@@ -1,8 +1,13 @@
-use super::{App, Dialog, OpenFile, TemplateCommit, TextCommit, TextInputKind};
-use crate::{data, editor::TextArea, tree};
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::path::{Component, Path};
+
+use super::{
+    App,
+    dialog::{Dialog, TemplateCommit, TextCommit, TextInputKind},
+    editor,
+};
+use crate::{data, tree};
 
 impl App {
     pub(super) async fn open_selected_file(&mut self) -> Result<()> {
@@ -14,9 +19,9 @@ impl App {
             .await
             .with_context(|| format!("Cannot read {}", path.display()))?;
         self.file_preview = Some(content.clone());
-        self.open_file = Some(OpenFile {
+        self.open_file = Some(editor::OpenFile {
             path,
-            editor: TextArea::new(&content),
+            editor: editor::TextArea::new(&content),
             dirty: false,
             highlighted: None,
             highlighted_revision: 0,
@@ -71,7 +76,7 @@ impl App {
         let value: Value =
             serde_json::from_str(&content).context("Invalid JSON content - cannot format")?;
         let formatted = serde_json::to_string_pretty(&value).context("Failed to format JSON")?;
-        open_file.editor = TextArea::new(&formatted);
+        open_file.editor = editor::TextArea::new(&formatted);
         open_file.dirty = true;
         self.file_preview = Some(formatted);
         self.set_status("JSON formatted");
@@ -103,11 +108,14 @@ impl App {
                 .and_then(|document| tree::get_at_path(document, path))
                 .filter(|value| value.is_number())
                 .map_or(TextInputKind::Text, |_| TextInputKind::Number),
-            TextCommit::NewProcedure(_) | TextCommit::NewFile => TextInputKind::Text,
+            TextCommit::NewProcedure(_)
+            | TextCommit::NewFile
+            | TextCommit::ConfigField(_)
+            | TextCommit::ConfigDocument => TextInputKind::Text,
         };
         self.dialog = Some(Dialog::Text {
             title: title.to_string(),
-            editor: TextArea::new(value),
+            editor: editor::TextArea::new(value),
             commit,
             input_kind,
         });
@@ -303,6 +311,8 @@ impl App {
             TextCommit::EditNode(path) => self.commit_node(&path, &content)?,
             TextCommit::NewProcedure(path) => self.create_procedure(&path, &content)?,
             TextCommit::NewFile => self.create_file(&content).await?,
+            TextCommit::ConfigField(path) => self.commit_config_field(&path, &content)?,
+            TextCommit::ConfigDocument => self.save_manual_config(&content).await?,
         }
         Ok(())
     }
@@ -467,6 +477,9 @@ impl App {
                 *tree::get_mut_at_path(document, &path)
                     .context("Selected field no longer exists")? = value;
                 "Field updated. Save to persist the workflow."
+            }
+            TemplateCommit::SetConfigField(_) => {
+                bail!("Config choices must be applied in the config editor")
             }
         };
         refresh_validation(entry);

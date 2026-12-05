@@ -29,11 +29,13 @@ mod tests {
     use crate::workflow_runtime::RunningWorkflow;
     use config::Config;
 
+    use anyhow::Result;
+
     fn default_config() -> Config {
         Config::default()
     }
 
-    async fn make_runner() -> RunningWorkflow {
+    fn make_runner() -> RunningWorkflow {
         RunningWorkflow::new(
             WorkflowData {
                 name: "Test".to_string(),
@@ -48,7 +50,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_wait_zero_duration_completes() {
-        let runner = make_runner().await;
+        let runner = make_runner();
         let step = step::WaitStep { duration: 0 };
         let result = runner.wait(&step).await;
         assert!(result.is_ok());
@@ -56,7 +58,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_wait_small_duration_completes() {
-        let runner = make_runner().await;
+        let runner = make_runner();
         let step = step::WaitStep { duration: 1 };
         let start = std::time::Instant::now();
         let result = runner.wait(&step).await;
@@ -66,21 +68,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_abort_workflow_returns_error() {
-        let runner = make_runner().await;
+    async fn test_abort_workflow_returns_error() -> Result<()> {
+        let runner = make_runner();
         let step = step::AbortStep {
             message: "test abort".into(),
         };
         let result = runner.abort_workflow(&step).await;
         assert!(result.is_err());
-        let err = result.unwrap_err().to_string();
-        assert!(err.contains("Aborting workflow"));
-        assert!(err.contains("test abort"));
+        let error_text = result.err().map(|error| error.to_string());
+        let err = error_text.as_deref();
+        assert!(err.is_some_and(|message| message.contains("Aborting workflow")));
+        assert!(err.is_some_and(|message| message.contains("test abort")));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_abort_workflow_with_parsed_message() {
-        let runner = make_runner().await;
+    async fn test_abort_workflow_with_parsed_message() -> Result<()> {
+        let runner = make_runner();
         {
             let mut ctx = runner.context.lock().await;
             ctx.set_item(
@@ -95,6 +99,12 @@ mod tests {
         };
         let result = runner.abort_workflow(&step).await;
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("custom error"));
+        assert!(
+            result
+                .err()
+                .map(|error| error.to_string())
+                .is_some_and(|message| message.contains("custom error"))
+        );
+        Ok(())
     }
 }

@@ -282,28 +282,31 @@ mod tests {
     }
 
     #[test]
-    fn test_list_profiles_empty_dir() {
-        let tmp = TempDir::new().unwrap();
+    fn test_list_profiles_empty_dir() -> Result<()> {
+        let tmp = TempDir::new()?;
         let profiles = list_profiles(tmp.path());
         assert_eq!(profiles, [] as [ChromeProfileInfo; 0]);
+        Ok(())
     }
 
     #[test]
-    fn test_list_profiles_with_default() {
-        let tmp = TempDir::new().unwrap();
-        std::fs::create_dir(tmp.path().join("Default")).unwrap();
+    fn test_list_profiles_with_default() -> Result<()> {
+        let tmp = TempDir::new()?;
+        std::fs::create_dir(tmp.path().join("Default"))?;
         let profiles = list_profiles(tmp.path());
         assert_eq!(profiles.len(), 1);
         assert_eq!(profiles[0].directory, "Default");
+        Ok(())
     }
 
     #[test]
-    fn test_list_profiles_with_named_profile() {
-        let tmp = TempDir::new().unwrap();
-        std::fs::create_dir(tmp.path().join("Profile 1")).unwrap();
-        std::fs::create_dir(tmp.path().join("Profile 2")).unwrap();
+    fn test_list_profiles_with_named_profile() -> Result<()> {
+        let tmp = TempDir::new()?;
+        std::fs::create_dir(tmp.path().join("Profile 1"))?;
+        std::fs::create_dir(tmp.path().join("Profile 2"))?;
         let profiles = list_profiles(tmp.path());
         assert_eq!(profiles.len(), 2);
+        Ok(())
     }
 
     #[test]
@@ -324,30 +327,32 @@ mod tests {
     }
 
     #[test]
-    fn test_resolve_user_data_dir_with_explicit_path() {
-        let tmp = TempDir::new().unwrap();
-        let result = resolve_user_data_dir(None, Some(tmp.path())).unwrap();
+    fn test_resolve_user_data_dir_with_explicit_path() -> Result<()> {
+        let tmp = TempDir::new()?;
+        let result = resolve_user_data_dir(None, Some(tmp.path()))?;
         assert_eq!(result, tmp.path());
+        Ok(())
     }
 
     #[test]
-    fn test_is_user_data_dir_locked_nonexistent() {
-        let tmp = TempDir::new().unwrap();
+    fn test_is_user_data_dir_locked_nonexistent() -> Result<()> {
+        let tmp = TempDir::new()?;
         let locked = is_user_data_dir_locked(tmp.path());
         assert!(!locked);
+        Ok(())
     }
 
     #[test]
-    fn test_list_profiles_mixed() {
-        let tmp = TempDir::new().unwrap();
-        std::fs::create_dir(tmp.path().join("Default")).unwrap();
-        std::fs::create_dir(tmp.path().join("Profile 1")).unwrap();
-        std::fs::create_dir(tmp.path().join("Profile 2")).unwrap();
+    fn test_list_profiles_mixed() -> Result<()> {
+        let tmp = TempDir::new()?;
+        std::fs::create_dir(tmp.path().join("Default"))?;
+        std::fs::create_dir(tmp.path().join("Profile 1"))?;
+        std::fs::create_dir(tmp.path().join("Profile 2"))?;
         // Non-profile directory should be ignored
-        std::fs::create_dir(tmp.path().join("Local State")).unwrap();
-
+        std::fs::create_dir(tmp.path().join("Local State"))?;
         let profiles = list_profiles(tmp.path());
         assert_eq!(profiles.len(), 3); // Default + Profile 1 + Profile 2
+        Ok(())
     }
 
     #[test]

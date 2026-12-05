@@ -3712,6 +3712,7 @@ dependencies = [
  "anyhow",
  "config",
  "crossterm",
+ "documented",
  "jsonc-parser",
  "log",
  "ratatui",

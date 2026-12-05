@@ -113,7 +113,7 @@ pub async fn load_config(config_path: &Path) -> Result<Config> {
         run_loading_animation(&done_loading_thread);
     });
 
-    let config = Config::new(config_path).await?;
+    let config = Config::new(config_path).await;
 
     done_loading.store(true, Ordering::SeqCst);
     loading_thread_handle.join().ok();
@@ -121,7 +121,7 @@ pub async fn load_config(config_path: &Path) -> Result<Config> {
     stdout().write_all(b"\n").ok();
     stdout().flush().ok();
 
-    Ok(config)
+    config
 }
 
 fn run_loading_animation(done: &Arc<AtomicBool>) {
@@ -185,92 +185,101 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_config_new_with_nonexistent_path_returns_default() {
+    async fn test_config_new_with_nonexistent_path_returns_default() -> Result<()> {
         // Path that does not exist → Config::new returns default config.
         let non_existent = PathBuf::from("/tmp/nonexistent-config-for-testing-12345.json");
-        let config = Config::new(&non_existent).await.unwrap();
+        let config = Config::new(&non_existent).await?;
         assert_eq!(config.workflows_directory, PathBuf::from("./workflows"));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_config_new_with_valid_file() {
-        let tmp = tempfile::NamedTempFile::new().unwrap();
+    async fn test_config_new_with_valid_file() -> Result<()> {
+        let tmp = tempfile::NamedTempFile::new()?;
         let config = json!({ "workflowsDirectory": "/custom/workflows" });
-        std::fs::write(tmp.path(), serde_json::to_string_pretty(&config).unwrap()).unwrap();
+        std::fs::write(tmp.path(), serde_json::to_string_pretty(&config)?)?;
 
         let path = PathBuf::from(tmp.path());
-        let loaded = Config::new(&path).await.unwrap();
+        let loaded = Config::new(&path).await?;
         assert_eq!(
             loaded.workflows_directory,
             PathBuf::from("/custom/workflows")
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_config_new_with_empty_object_panics() {
+    async fn test_config_new_with_empty_object_panics() -> Result<()> {
         // `workflowsDirectory` is a required field; an empty JSON object
         // fails to deserialize and Config::new panics on unwrap.
-        let tmp = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(tmp.path(), "{}").unwrap();
+        let tmp = tempfile::NamedTempFile::new()?;
+        std::fs::write(tmp.path(), "{}")?;
         let path = PathBuf::from(tmp.path());
         let result = std::panic::catch_unwind(|| {
-            let rt = tokio::runtime::Runtime::new().unwrap();
-            let _ = rt.block_on(async { Config::new(&path).await });
+            if let Ok(rt) = tokio::runtime::Runtime::new() {
+                let _ = rt.block_on(async { Config::new(&path).await });
+            }
         });
         assert!(result.is_err(), "Expected panic on empty JSON object");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_config_new_with_directory_path_panics() {
+    async fn test_config_new_with_directory_path_panics() -> Result<()> {
         // When the path exists but is a directory, Config::new asserts and panics.
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir()?;
         let path = PathBuf::from(tmp.path());
         let result = std::panic::catch_unwind(|| {
             // We cannot easily run async code inside catch_unwind without a runtime,
             // so we use a block_on approach via a fresh runtime.
-            let rt = tokio::runtime::Runtime::new().unwrap();
-            let _ = rt.block_on(async { Config::new(&path).await });
+            if let Ok(rt) = tokio::runtime::Runtime::new() {
+                let _ = rt.block_on(async { Config::new(&path).await });
+            }
         });
         assert!(result.is_err(), "Expected panic when path is a directory");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_init_default_config_creates_file() {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn test_init_default_config_creates_file() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
         let output_path = tmp.path().join("config.json");
-        create_default_config(Some(&output_path)).await.unwrap();
+        create_default_config(Some(&output_path)).await?;
 
         assert!(output_path.exists());
         assert!(output_path.is_file());
 
-        let content = tokio::fs::read_to_string(&output_path).await.unwrap();
-        let parsed: Config = serde_json::from_str(&content).unwrap();
+        let content = tokio::fs::read_to_string(&output_path).await?;
+        let parsed: Config = serde_json::from_str(&content)?;
         assert_eq!(parsed.workflows_directory, PathBuf::from("./workflows"));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_init_default_config_with_existing_file_panics() {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn test_init_default_config_with_existing_file_panics() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
         let output_path = tmp.path().join("existing.json");
-        std::fs::write(&output_path, "{}").unwrap();
+        std::fs::write(&output_path, "{}")?;
 
         let result = create_default_config(Some(&output_path)).await;
         assert!(
             result.is_err(),
             "Expected error when output file already exists"
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_init_default_config_serializes_pretty_json() {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn test_init_default_config_serializes_pretty_json() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
         let output_path = tmp.path().join("pretty.json");
-        create_default_config(Some(&output_path)).await.unwrap();
+        create_default_config(Some(&output_path)).await?;
 
-        let content = tokio::fs::read_to_string(&output_path).await.unwrap();
+        let content = tokio::fs::read_to_string(&output_path).await?;
         // Pretty-printed JSON contains newlines and indentation.
         assert!(content.contains('\n'));
         assert!(content.contains("workflowsDirectory"));
+        Ok(())
     }
 
     #[test]
@@ -281,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_jsonc_valid_with_comments() {
+    fn test_parse_jsonc_valid_with_comments() -> Result<()> {
         let content = r#"
         // line comment
         {
@@ -289,11 +298,12 @@ mod tests {
             "workflowsDirectory": "/custom/workflows", // trailing
         }
         "#;
-        let config = parse_jsonc(content).unwrap();
+        let config = parse_jsonc(content)?;
         assert_eq!(
             config.workflows_directory,
             PathBuf::from("/custom/workflows")
         );
+        Ok(())
     }
 
     #[test]

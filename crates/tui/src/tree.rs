@@ -28,11 +28,6 @@ struct ExternalFileNode {
     file_index: Option<usize>,
 }
 
-#[cfg(test)]
-pub(crate) fn flatten(value: &Value) -> Vec<TreeRow> {
-    flatten_collapsed(value, &HashSet::new())
-}
-
 pub(crate) fn flatten_collapsed(
     value: &Value,
     collapsed_paths: &HashSet<Vec<String>>,
@@ -513,12 +508,18 @@ pub(crate) fn variant_templates(
 
 #[cfg(test)]
 mod tests {
+    use crate::tree::TreeRow;
+
     use super::{
-        append_at_path, external_file_rows, flatten, flatten_collapsed, get_at_path,
+        append_at_path, external_file_rows, flatten_collapsed, get_at_path,
         move_array_item_at_path, remove_array_item_at_path,
     };
     use serde_json::json;
     use std::{collections::HashSet, path::PathBuf};
+
+    fn flatten(value: &serde_json::Value) -> Vec<TreeRow> {
+        flatten_collapsed(value, &HashSet::new())
+    }
 
     #[test]
     fn flattens_nested_workflow_fields_with_paths() {

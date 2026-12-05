@@ -12,15 +12,15 @@ pub struct JsonFile {
 impl JsonFile {
     async fn new(path: &Path) -> Result<Self> {
         if !path.exists() {
-            anyhow::bail!("File does not exist: \"{}\"", path.display());
+            bail!("File does not exist: \"{}\"", path.display());
         }
         if !path.is_file() {
-            anyhow::bail!("Given path doesn't point to a file: \"{}\"", path.display());
+            bail!("Given path doesn't point to a file: \"{}\"", path.display());
         }
 
         let extension = path.extension().and_then(|ext| ext.to_str());
         if extension == Some("json") || extension == Some("jsonc") {
-            let content = tokio::fs::read_to_string(&path).await?;
+            let content = tokio::fs::read_to_string(path).await?;
             return Ok(Self {
                 path: path.to_path_buf(),
                 content,
@@ -93,7 +93,7 @@ pub async fn load_by_name_or_path(
 /// This function will return an error if the directory does not exist or is not a directory.
 pub async fn load_from_directory(workflows_directory: &Path) -> Result<Vec<Workflow>> {
     if workflows_directory.exists() && !workflows_directory.is_dir() {
-        anyhow::bail!(
+        bail!(
             "Workflows path exists but is not a directory: \"{}\"",
             workflows_directory.display()
         );
@@ -120,88 +120,102 @@ mod tests {
     use crate::workflow::WorkflowState;
 
     #[tokio::test]
-    async fn test_load_from_directory_with_valid_json_file() {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn test_load_from_directory_with_valid_json_file() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
         let workflow_path = tmp.path().join("test.json");
         tokio::fs::write(
             &workflow_path,
             r#"{"name": "Test Workflow", "description": "A test", "steps":[]}"#,
         )
-        .await
-        .unwrap();
-        let workflows = load_from_directory(tmp.path()).await.unwrap();
+        .await?;
+        let workflows = load_from_directory(tmp.path()).await?;
         assert_eq!(workflows.len(), 1);
         match &workflows[0].state {
             WorkflowState::Valid(data) => {
                 assert_eq!(data.name, "Test Workflow");
                 assert_eq!(data.description.as_deref(), Some("A test"));
             }
-            _ => panic!("Expected Valid variant"),
+            _ => bail!("Expected Valid variant"),
         }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_load_from_directory_ignores_non_json_files() {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn test_load_from_directory_ignores_non_json_files() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
         tokio::fs::write(tmp.path().join("readme.txt"), "hello")
-            .await
-            .unwrap();
+            .await?;
         tokio::fs::write(tmp.path().join("config.yaml"), "key: value")
-            .await
-            .unwrap();
-        let workflows = load_from_directory(tmp.path()).await.unwrap();
+            .await?;
+        let workflows = load_from_directory(tmp.path()).await?;
         assert!(workflows.is_empty());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_load_from_directory_with_invalid_json_reports_error() {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn test_load_from_directory_with_invalid_json_reports_error() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
         tokio::fs::write(tmp.path().join("bad.json"), "{invalid json!!!")
-            .await
-            .unwrap();
-        let workflows = load_from_directory(tmp.path()).await.unwrap();
+            .await?;
+        let workflows = load_from_directory(tmp.path()).await?;
         assert_eq!(workflows.len(), 1);
         match &workflows[0].state {
             WorkflowState::Invalid(_) => {} // expected
-            _ => panic!("Expected Error variant"),
+            _ => bail!("Expected Error variant"),
         }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_load_from_directory_nonexistent_returns_empty() {
+    async fn test_load_from_directory_nonexistent_returns_empty() -> Result<()> {
         let nonexistent = PathBuf::from("/tmp/nonexistent_dir_for_tests_xyz");
         let result = load_from_directory(&nonexistent).await;
         assert!(result.is_err());
+        assert!(
+            result
+                .err()
+                .map(|error| error.to_string())
+                .is_some_and(|message| message.contains("directory does not exist"))
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_load_from_directory_path_is_file_not_dir() {
-        let tmp = tempfile::NamedTempFile::new().unwrap();
+    async fn test_load_from_directory_path_is_file_not_dir() -> Result<()> {
+        let tmp = tempfile::NamedTempFile::new()?;
         let result = load_from_directory(tmp.path()).await;
         assert!(result.is_err());
+        assert!(
+            result
+                .err()
+                .map(|error| error.to_string())
+                .is_some_and(|message| {
+                    message.contains("Workflows path exists but is not a directory")
+                })
+        );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_load_from_directory_nested_dirs_only_scans_top_level() {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn test_load_from_directory_nested_dirs_only_scans_top_level() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
         let subdir = tmp.path().join("subdir");
-        tokio::fs::create_dir(&subdir).await.unwrap();
+        tokio::fs::create_dir(&subdir).await?;
         tokio::fs::write(
             subdir.join("nested.json"),
             r#"{"name": "Nested","steps":[]}"#,
         )
-        .await
-        .unwrap();
+        .await?;
         // Only top-level files should be loaded, not nested ones.
         tokio::fs::write(tmp.path().join("top.json"), r#"{"name": "Top","steps":[]}"#)
-            .await
-            .unwrap();
-        let workflows = load_from_directory(tmp.path()).await.unwrap();
+            .await?;
+        let workflows = load_from_directory(tmp.path()).await?;
         assert_eq!(workflows.len(), 1);
         match &workflows[0].state {
             WorkflowState::Valid(data) => assert_eq!(data.name, "Top"),
-            _ => panic!("Expected Valid variant"),
+            _ => bail!("Expected Valid variant"),
         }
+        Ok(())
     }
 
     #[test]
@@ -215,60 +229,64 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_load_from_file_with_valid_workflow() {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn test_load_from_file_with_valid_workflow() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("workflow.json");
         tokio::fs::write(
             &path,
             r#"{"name":"FromFile","description":"desc","steps":[]}"#,
         )
-        .await
-        .unwrap();
-        let workflow = load_from_file(&path).await.unwrap();
+        .await?;
+        let workflow = load_from_file(&path).await?;
         assert!(workflow.file_path.is_some());
         match &workflow.state {
             WorkflowState::Valid(data) => {
                 assert_eq!(data.name, "FromFile");
                 assert_eq!(data.description.as_deref(), Some("desc"));
             }
-            _ => panic!("Expected Valid variant"),
+            _ => bail!("Expected Valid variant"),
         }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_load_from_file_with_invalid_json() {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn test_load_from_file_with_invalid_json() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("bad.json");
-        tokio::fs::write(&path, "{invalid json!!!").await.unwrap();
-        let result = load_from_file(&path).await;
-        assert!(result.is_ok());
-        let workflow = result.unwrap();
+        tokio::fs::write(&path, "{invalid json!!!").await?;
+        let workflow = load_from_file(&path).await?;
         assert!(matches!(workflow.state, WorkflowState::Invalid(_)));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_load_from_file_with_nonexistent_path() {
+    async fn test_load_from_file_with_nonexistent_path() -> Result<()> {
         let nonexistent = PathBuf::from("/tmp/does_not_exist_for_loader_xyz.json");
         let result = load_from_file(&nonexistent).await;
         assert!(result.is_err());
         assert!(
             result
-                .expect_err("expected an error")
-                .to_string()
-                .contains("File does not exist")
+                .err()
+                .map(|error| error.to_string())
+                .is_some_and(|message| message.contains("File does not exist"))
         );
-        let tmp = tempfile::tempdir().unwrap();
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_load_from_file_wrong_extension() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("workflow.txt");
         tokio::fs::write(&path, r#"{"name":"WrongExt"}"#)
-            .await
-            .unwrap();
+            .await?;
         let result = load_from_file(&path).await;
         assert!(result.is_err());
         assert!(
             result
-                .expect_err("expected an error")
-                .to_string()
-                .contains("Wrong file extension")
+                .err()
+                .map(|error| error.to_string())
+                .is_some_and(|message| message.contains("Wrong file extension"))
         );
+        Ok(())
     }
 }

@@ -204,30 +204,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_run_draft_workflow_bails() {
+    async fn test_run_draft_workflow_bails() -> Result<()> {
         let mut draft = Workflow::new_draft();
         let result = draft.run(Box::new(default_config())).await;
         assert!(result.is_err());
         assert!(
             result
-                .unwrap_err()
-                .to_string()
-                .contains("Cannot run a draft workflow")
+                .err()
+                .map(|error| error.to_string())
+                .is_some_and(|message| message.contains("Cannot run a draft workflow"))
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_run_invalid_state_bails() {
+    async fn test_run_invalid_state_bails() -> Result<()> {
         let mut workflow = workflow_with_error_state();
         assert!(matches!(workflow.state, WorkflowState::Invalid(_)));
         let result = workflow.run(Box::new(default_config())).await;
         assert!(result.is_err());
         assert!(
             result
-                .unwrap_err()
-                .to_string()
-                .contains("Cannot run invalid Workflow")
+                .err()
+                .map(|error| error.to_string())
+                .is_some_and(|message| message.contains("Cannot run invalid Workflow"))
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -442,15 +444,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_run_steps_with_navigate_attempts_browser_interaction() {
+    async fn test_run_steps_with_navigate_attempts_browser_interaction() -> Result<()> {
         // Test that workflow.run() with a navigate step attempts browser interaction
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir()?;
         let wf_path = tmp.path().join("navigate.json");
         std::fs::write(
             &wf_path,
             r#"{"name":"Test","steps":[{"type":"page-action","action":{"type":"navigate","url":"about:blank"}}]}"#,
-        )
-        .unwrap();
+        )?;
 
         let config = Box::new(config::Config {
             browser: config::BrowserConfig {
@@ -459,7 +460,7 @@ mod tests {
             },
             ..Default::default()
         });
-        let mut workflow = load_from_file(&wf_path).await.unwrap();
+        let mut workflow = load_from_file(&wf_path).await?;
         let result = workflow.run(config).await;
         // The only acceptable failure is browser-related (no Chrome in CI)
         if let Err(e) = result {
@@ -472,5 +473,6 @@ mod tests {
                 "Unexpected error: {err_str}"
             );
         }
+        Ok(())
     }
 }

@@ -21,7 +21,7 @@ fn test_construct_judge_messages_with_and_without_ground_truth() {
 }
 
 #[test]
-fn test_parse_judgement_various_formats() {
+fn test_parse_judgement_various_formats() -> anyhow::Result<()> {
     let raw_clean = r#"{
         "reasoning": "Completed all points",
         "verdict": true,
@@ -29,7 +29,7 @@ fn test_parse_judgement_various_formats() {
         "impossible_task": false,
         "reached_captcha": false
     }"#;
-    let res = parse_judgement_response(raw_clean).unwrap();
+    let res = parse_judgement_response(raw_clean)?;
     assert!(res.verdict);
     assert!(!res.impossible_task);
 
@@ -42,8 +42,9 @@ fn test_parse_judgement_various_formats() {
         "reached_captcha": true
     }
     ```"#;
-    let res_md = parse_judgement_response(raw_markdown).unwrap();
+    let res_md = parse_judgement_response(raw_markdown)?;
     assert!(!res_md.verdict);
     assert!(res_md.reached_captcha);
     assert_eq!(res_md.failure_reason, "Blocked by Cloudflare challenge");
+    Ok(())
 }

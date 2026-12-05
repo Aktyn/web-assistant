@@ -198,7 +198,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_parse_judgement_success() {
+    fn test_parse_judgement_success() -> Result<()> {
         let raw = r#"{
             "reasoning": "Task was completed accurately and repository stars were found.",
             "verdict": true,
@@ -207,15 +207,16 @@ mod tests {
             "reached_captcha": false
         }"#;
 
-        let result = parse_judgement_response(raw).unwrap();
+        let result = parse_judgement_response(raw)?;
         assert!(result.verdict);
         assert_eq!(result.failure_reason, "");
         assert!(!result.impossible_task);
         assert!(!result.reached_captcha);
+        Ok(())
     }
 
     #[test]
-    fn test_parse_judgement_failure_with_codeblock() {
+    fn test_parse_judgement_failure_with_codeblock() -> Result<()> {
         let raw = r#"```json
         {
             "reasoning": "Could not access required credentials.",
@@ -226,17 +227,18 @@ mod tests {
         }
         ```"#;
 
-        let result = parse_judgement_response(raw).unwrap();
+        let result = parse_judgement_response(raw)?;
         assert!(!result.verdict);
         assert!(result.impossible_task);
         assert_eq!(
             result.failure_reason,
             "Authentication required but missing credentials."
         );
+        Ok(())
     }
 
     #[test]
-    fn test_parse_judgement_with_plain_backtick_block() {
+    fn test_parse_judgement_with_plain_backtick_block() -> Result<()> {
         let raw = r#"```
         {
             "reasoning": "Plain backtick block",
@@ -247,13 +249,14 @@ mod tests {
         }
         ```"#;
 
-        let result = parse_judgement_response(raw).unwrap();
+        let result = parse_judgement_response(raw)?;
         assert!(result.verdict);
         assert_eq!(result.reasoning, "Plain backtick block");
+        Ok(())
     }
 
     #[test]
-    fn test_parse_judgement_with_plain_braces() {
+    fn test_parse_judgement_with_plain_braces() -> Result<()> {
         let raw = r#"{
             "reasoning": "Direct JSON without codeblock",
             "verdict": false,
@@ -262,9 +265,10 @@ mod tests {
             "reached_captcha": false
         }"#;
 
-        let result = parse_judgement_response(raw).unwrap();
+        let result = parse_judgement_response(raw)?;
         assert!(!result.verdict);
         assert_eq!(result.failure_reason, "Task incomplete");
+        Ok(())
     }
 
     #[test]

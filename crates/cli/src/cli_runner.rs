@@ -77,12 +77,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_init_config_creates_file() {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn test_init_config_creates_file() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let output_path = tmp.path().join("test-config.json");
         let result = init_config(Some(&output_path)).await;
         assert!(result.is_ok(), "init_config should succeed");
         assert!(output_path.exists(), "config file should be created");
+        Ok(())
     }
 
     #[tokio::test]
@@ -107,7 +108,7 @@ mod tests {
     }
 
     #[test]
-    fn test_explain_workflow_example_json_matches_expected() {
+    fn test_explain_workflow_example_json_matches_expected() -> anyhow::Result<()> {
         let actual = &*crate::cli_runner::explain_workflow::EXAMPLE_WORKFLOW_DATA;
 
         assert_eq!(actual.name, "Complete example");
@@ -117,13 +118,13 @@ mod tests {
         assert!(actual.procedures[0].steps.len() > 10);
         assert_eq!(actual.steps.len(), 2);
 
-        let json = serde_json::to_string(actual).unwrap();
-        let deserialized: workflow::workflow_data::WorkflowData =
-            serde_json::from_str(&json).expect("Failed to deserialize example JSON");
+        let json = serde_json::to_string(actual)?;
+        let deserialized: workflow::workflow_data::WorkflowData = serde_json::from_str(&json)?;
 
         assert_eq!(deserialized.name, actual.name);
         assert_eq!(deserialized.procedures.len(), actual.procedures.len());
         assert_eq!(deserialized.steps.len(), actual.steps.len());
+        Ok(())
     }
 
     #[test]
@@ -145,13 +146,15 @@ mod tests {
     }
 
     #[test]
-    fn test_explain_workflow_example_json_roundtrip() {
+    fn test_explain_workflow_example_json_roundtrip() -> anyhow::Result<()> {
         // Verify the example JSON produced by explain_workflow(true) can be
         // deserialized back into WorkflowData
-        let example_json = serde_json::to_string_pretty(&{
-            let data = workflow::workflow_data::WorkflowData {
+        let example_json =
+            serde_json::to_string_pretty(&workflow::workflow_data::WorkflowData {
                 name: String::from("Complete Example"),
-                description: Some(String::from("A comprehensive example workflow demonstrating all step types and their parameters")),
+                description: Some(String::from(
+                    "A comprehensive example workflow demonstrating all step types and their parameters",
+                )),
                 procedures: vec![
                     workflow::workflow_data::WorkflowProcedure {
                         name: String::from("main"),
@@ -182,14 +185,11 @@ mod tests {
                     ),
                 ],
                 network_connection_timeout_sec: 600,
-            };
-            data
-        })
-        .unwrap();
+            })?;
 
         // This should not panic
         let deserialized: workflow::workflow_data::WorkflowData =
-            serde_json::from_str(&example_json).expect("Failed to deserialize example JSON");
+            serde_json::from_str(&example_json)?;
 
         assert_eq!(deserialized.name, "Complete Example");
         assert_eq!(
@@ -201,5 +201,6 @@ mod tests {
         assert_eq!(deserialized.procedures.len(), 1);
         assert_eq!(deserialized.procedures[0].name, "main");
         assert_eq!(deserialized.steps.len(), 1);
+        Ok(())
     }
 }

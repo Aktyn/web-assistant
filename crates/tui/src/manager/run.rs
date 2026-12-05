@@ -1,10 +1,16 @@
-use super::{App, MonitorFocus, RunEvent, RunState, progress};
+use super::{App, MonitorFocus, RunState, progress};
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::ops::ControlFlow;
 use std::sync::{Arc, atomic::Ordering};
 use tokio::sync::mpsc;
 use workflow::{StepProgress, WorkflowState, WorkflowUpdate};
+
+#[derive(Debug)]
+pub(super) enum RunEvent {
+    Update(WorkflowUpdate),
+    Finished(Result<bool, String>),
+}
 
 impl App {
     pub(super) async fn start_run(&mut self) -> Result<()> {
@@ -75,6 +81,7 @@ impl App {
         });
         self.detail_scroll = 0;
         self.context_scroll = 0;
+        self.progress_list_state = ratatui::widgets::ListState::default();
         self.monitor_focus = MonitorFocus::Progress;
         self.run_receiver = Some(receiver);
         self.run_stop = Some(stop);

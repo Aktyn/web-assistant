@@ -1,14 +1,19 @@
+#[path = "manager/config.rs"]
+mod config_editor;
+pub(crate) mod dialog;
 mod edit;
+pub(crate) mod editor;
 mod keys;
 pub(crate) mod progress;
 mod run;
+mod workflows;
 
-use crate::{data, editor::TextArea, tree::TreeRow, ui};
+use crate::{common, data, tree::TreeRow, ui};
 use anyhow::{Context, Result};
 use crossterm::event::{self, Event, KeyEventKind};
 use progress::ProgressNode;
 use ratatui::DefaultTerminal;
-use ratatui::text::Line;
+use ratatui::widgets::ListState;
 use serde_json::Value;
 use std::{
     collections::HashSet,
@@ -17,13 +22,13 @@ use std::{
     time::Duration,
 };
 use tokio::sync::mpsc::UnboundedReceiver;
-use workflow::WorkflowUpdate;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Screen {
     Workflows,
     Files,
     Monitor,
+    Config,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,71 +36,6 @@ pub(super) enum MonitorFocus {
     Progress,
     Details,
     Context,
-}
-
-#[derive(Debug)]
-pub(super) struct OpenFile {
-    pub(super) path: PathBuf,
-    pub(super) editor: TextArea,
-    pub(super) dirty: bool,
-    pub(super) highlighted: Option<Vec<Line<'static>>>,
-    pub(super) highlighted_revision: u64,
-}
-
-#[derive(Debug)]
-pub(super) enum Dialog {
-    Text {
-        title: String,
-        editor: TextArea,
-        commit: TextCommit,
-        input_kind: TextInputKind,
-    },
-    ChooseTemplate {
-        title: String,
-        templates: Vec<(&'static str, Value)>,
-        selected: usize,
-        commit: TemplateCommit,
-    },
-    Confirm {
-        message: String,
-        action: ConfirmAction,
-    },
-}
-
-#[derive(Debug, Clone)]
-pub(super) enum TextCommit {
-    EditNode(Vec<String>),
-    NewProcedure(Vec<String>),
-    NewFile,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TextInputKind {
-    Text,
-    Number,
-}
-
-#[derive(Debug)]
-pub(super) enum TemplateCommit {
-    AppendStep(Vec<String>),
-    ReplaceVariant(Vec<String>),
-    SetField(Vec<String>),
-}
-
-#[derive(Debug)]
-pub(super) enum ConfirmAction {
-    DeleteWorkflow(usize),
-    DiscardDraft(usize),
-    ResetWorkflow(usize),
-    RemoveArrayItem(Vec<String>),
-    DeleteFile(usize),
-    DiscardFile,
-}
-
-#[derive(Debug)]
-pub(super) enum RunEvent {
-    Update(WorkflowUpdate),
-    Finished(Result<bool, String>),
 }
 
 #[derive(Debug)]
@@ -111,6 +51,16 @@ pub(super) struct RunState {
 
 pub(super) struct App {
     pub(super) config: config::Config,
+    pub(super) config_path: PathBuf,
+    pub(super) config_document: Value,
+    pub(super) config_baseline: Value,
+    pub(super) config_error: Option<String>,
+    pub(super) config_exists: bool,
+    pub(super) config_selected: usize,
+    pub(super) config_scroll: usize,
+    pub(super) config_visible_lines: usize,
+    pub(super) config_collapsed_paths: HashSet<Vec<String>>,
+    pub(super) config_undo: Vec<Value>,
     pub(super) screen: Screen,
     pub(super) workflows: Vec<data::WorkflowEntry>,
     pub(super) workflow_selected: usize,
@@ -125,29 +75,58 @@ pub(super) struct App {
     pub(super) file_selected: usize,
     pub(super) file_scroll: usize,
     pub(super) file_preview: Option<String>,
-    pub(super) open_file: Option<OpenFile>,
-    pub(super) dialog: Option<Dialog>,
+    pub(super) open_file: Option<editor::OpenFile>,
+    pub(super) dialog: Option<dialog::Dialog>,
     pub(super) status: String,
     pub(super) status_is_error: bool,
     pub(super) run: Option<RunState>,
     pub(super) detail_scroll: u16,
     pub(super) context_scroll: u16,
     pub(super) monitor_focus: MonitorFocus,
-    run_receiver: Option<UnboundedReceiver<RunEvent>>,
+    pub(super) progress_list_state: ListState,
+    run_receiver: Option<UnboundedReceiver<run::RunEvent>>,
     run_stop: Option<Arc<AtomicBool>>,
 }
 
 impl App {
-    async fn new(mut config: config::Config) -> Result<Self> {
-        config.workflows_directory = normalize_path(&config.workflows_directory);
-        let workflows = data::load_workflows(&config.workflows_directory).await?;
-        let files = data::load_external_files(&config.workflows_directory).await?;
+    async fn with_config_path(
+        mut config: config::Config,
+        config_path: PathBuf,
+        config_load_error: Option<String>,
+    ) -> Result<Self> {
+        config.workflows_directory = common::normalize_path(&config.workflows_directory);
+        let config_document = crate::config_data::load(&config_path, config_load_error).await?;
+        let workflows_result = data::load_workflows(&config.workflows_directory).await;
+        let files_result = data::load_external_files(&config.workflows_directory).await;
+        let runtime_error = workflows_result
+            .as_ref()
+            .err()
+            .or_else(|| files_result.as_ref().err())
+            .map(|error| format!("{error:#}"));
+        let workflows = workflows_result.unwrap_or_default();
+        let files = files_result.unwrap_or_default();
+        let status_is_error = config_document.error.is_some() || runtime_error.is_some();
+        let status = config_document
+            .error
+            .clone()
+            .or(runtime_error)
+            .unwrap_or_else(|| "Welcome. Use the key hints below to navigate.".to_string());
         let file_selected = crate::tree::external_file_rows(&files, &config.workflows_directory)
             .iter()
             .find_map(|row| row.file_index)
             .unwrap_or(0);
         Ok(Self {
             config,
+            config_path,
+            config_document: config_document.document,
+            config_baseline: config_document.baseline,
+            config_error: config_document.error,
+            config_exists: config_document.exists,
+            config_selected: 0,
+            config_scroll: 0,
+            config_visible_lines: 1,
+            config_collapsed_paths: HashSet::new(),
+            config_undo: Vec::new(),
             screen: Screen::Workflows,
             workflows,
             workflow_selected: 0,
@@ -164,12 +143,13 @@ impl App {
             file_preview: None,
             open_file: None,
             dialog: None,
-            status: "Welcome. Use the key hints below to navigate.".to_string(),
-            status_is_error: false,
+            status,
+            status_is_error,
             run: None,
             detail_scroll: 0,
             context_scroll: 0,
             monitor_focus: MonitorFocus::Progress,
+            progress_list_state: ListState::default(),
             run_receiver: None,
             run_stop: None,
         })
@@ -270,126 +250,6 @@ impl App {
         self.status_is_error = true;
     }
 
-    pub(super) fn can_move_selected_item(&self, offset: isize) -> bool {
-        let Some(document) = self
-            .workflows
-            .get(self.workflow_selected)
-            .and_then(|entry| entry.document.as_ref())
-        else {
-            return false;
-        };
-        let rows = self.tree_rows();
-        let Some(row) = rows.get(self.tree_selected) else {
-            return false;
-        };
-        crate::tree::can_move_array_item(&row.path, document, offset)
-    }
-
-    pub(super) fn move_selected_array_item(&mut self, offset: isize) -> Result<()> {
-        if !self.can_move_selected_item(offset) {
-            self.set_status("No adjacent array item in that direction.");
-            return Ok(());
-        }
-        let path = self
-            .tree_rows()
-            .get(self.tree_selected)
-            .context("No workflow field is selected")?
-            .path
-            .clone();
-        self.remember_workflow();
-        let entry = self
-            .workflows
-            .get_mut(self.workflow_selected)
-            .context("No workflow is selected")?;
-        let document = entry
-            .document
-            .as_mut()
-            .context("Workflow has no valid data")?;
-        let moved_path = crate::tree::move_array_item_at_path(document, &path, offset)
-            .context("Could not move selected array item")?;
-        edit::refresh_validation(entry);
-        self.collapsed_tree_paths.clear();
-        let selected = self
-            .tree_rows()
-            .iter()
-            .position(|row| row.path == moved_path)
-            .unwrap_or(self.tree_selected);
-        self.select_tree_row(selected);
-        self.set_status("Array item moved. Save to persist the workflow.");
-        Ok(())
-    }
-
-    pub(super) async fn reload_workflows(&mut self) -> Result<()> {
-        self.reload_workflows_preserving(None).await
-    }
-
-    pub(super) async fn reload_workflows_after_file_save(
-        &mut self,
-        saved_path: &std::path::Path,
-    ) -> Result<()> {
-        self.reload_workflows_preserving(Some(saved_path)).await
-    }
-
-    async fn reload_workflows_preserving(
-        &mut self,
-        replaced_path: Option<&std::path::Path>,
-    ) -> Result<()> {
-        let selected_entry = self.workflows.get(self.workflow_selected);
-        let selected_path = selected_entry.and_then(|entry| entry.path.clone());
-        let selected_draft_document = selected_entry
-            .filter(|entry| entry.path.is_none())
-            .and_then(|entry| entry.document.clone());
-        let selected_index = self.workflow_selected;
-        let dirty_entries = self
-            .workflows
-            .iter()
-            .filter(|entry| {
-                entry.path.is_none()
-                    || (entry.dirty
-                        && replaced_path.is_none_or(|path| entry.path.as_deref() != Some(path)))
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        let mut workflows = data::load_workflows(&self.config.workflows_directory).await?;
-        for dirty in dirty_entries {
-            if let Some(path) = &dirty.path {
-                if let Some(index) = workflows
-                    .iter()
-                    .position(|entry| entry.path.as_ref() == Some(path))
-                {
-                    workflows[index] = dirty;
-                } else {
-                    workflows.push(dirty);
-                }
-            } else {
-                workflows.push(dirty);
-            }
-        }
-        workflows.sort_by(|left, right| left.path.cmp(&right.path));
-        self.workflows = workflows;
-        self.workflow_selected = selected_path
-            .as_ref()
-            .and_then(|path| {
-                self.workflows
-                    .iter()
-                    .position(|entry| entry.path.as_ref() == Some(path))
-            })
-            .or_else(|| {
-                selected_draft_document.as_ref().and_then(|document| {
-                    self.workflows.iter().position(|entry| {
-                        entry.path.is_none() && entry.document.as_ref() == Some(document)
-                    })
-                })
-            })
-            .unwrap_or(selected_index)
-            .min(self.workflows.len().saturating_sub(1));
-        self.tree_selected = self
-            .tree_selected
-            .min(self.tree_rows().len().saturating_sub(1));
-        self.keep_tree_selection_visible();
-        Ok(())
-    }
-
     pub(super) async fn reload_files(&mut self) -> Result<()> {
         let selected_path = self.files.get(self.file_selected).cloned();
         self.files = data::load_external_files(&self.config.workflows_directory).await?;
@@ -431,32 +291,18 @@ impl App {
     }
 }
 
-fn normalize_path(path: &std::path::Path) -> PathBuf {
-    if path.is_absolute() {
-        return path.to_path_buf();
-    }
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            std::path::Component::CurDir => {}
-            other => normalized.push(other.as_os_str()),
-        }
-    }
-    if normalized.as_os_str().is_empty() {
-        PathBuf::from(".")
-    } else {
-        normalized
-    }
-}
-
-pub async fn render_tui(config: config::Config, _config_path: PathBuf) -> Result<()> {
+pub async fn render_tui(config_result: Result<config::Config>, config_path: PathBuf) -> Result<()> {
+    let (config, config_load_error) = match config_result {
+        Ok(config) => (config, None),
+        Err(error) => (config::Config::default(), Some(format!("{error:#}"))),
+    };
     if let Some(colors) = &config.tui_colors
         && let Err(error) = ui::init_palette(colors)
     {
         log::info!("Failed to initialize colors palette: {error}");
     }
 
-    let app = App::new(config).await?;
+    let app = App::with_config_path(config, config_path, config_load_error).await?;
     let mut terminal = ratatui::init();
     let result = run(&mut terminal, app).await;
     ratatui::restore();
@@ -468,6 +314,8 @@ async fn run(terminal: &mut DefaultTerminal, mut app: App) -> Result<()> {
         let terminal_size = terminal.size()?;
         app.tree_visible_lines = usize::from(terminal_size.height.saturating_sub(14).max(1));
         app.keep_tree_selection_visible();
+        app.config_visible_lines = usize::from(terminal_size.height.saturating_sub(14).max(1));
+        app.keep_config_selection_visible();
         app.process_run_events();
         terminal.draw(|frame| crate::ui::draw(frame, &mut app))?;
         if event::poll(Duration::from_millis(50))?
@@ -488,12 +336,52 @@ async fn run(terminal: &mut DefaultTerminal, mut app: App) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::normalize_path;
+    use crate::manager::dialog::{ConfirmAction, Dialog, TextCommit, TextInputKind};
+    use crate::manager::editor::{OpenFile, TextArea};
     use anyhow::Context;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use workflow::WorkflowUpdate;
 
-    fn test_app() -> App {
+    pub(super) fn test_app() -> App {
+        let config_document = serde_json::json!({
+            "workflowsDirectory": "./workflows",
+            "tuiColors": {
+                "background": null,
+                "foreground": null,
+                "border": null,
+                "mutedForeground": null,
+                "accent": null,
+                "disabled": null,
+                "errorForeground": null,
+                "warningForeground": null,
+                "successForeground": null
+            },
+            "browser": {
+                "headless": false,
+                "executablePath": null,
+                "userDataDir": null,
+                "downloadsDir": null,
+                "cdpUrl": null
+            },
+            "agent": {
+                "model": "",
+                "apiKey": "",
+                "baseUrl": ""
+            }
+        });
         App {
             config: config::Config::default(),
+            config_path: PathBuf::from("config.jsonc"),
+            config_document: config_document.clone(),
+            config_baseline: config_document,
+            config_error: None,
+            config_exists: true,
+            config_selected: 0,
+            config_scroll: 0,
+            config_visible_lines: 10,
+            config_collapsed_paths: HashSet::new(),
+            config_undo: Vec::new(),
             screen: Screen::Workflows,
             workflows: vec![data::WorkflowEntry::draft()],
             workflow_selected: 0,
@@ -516,9 +404,18 @@ mod tests {
             detail_scroll: 0,
             context_scroll: 0,
             monitor_focus: MonitorFocus::Progress,
+            progress_list_state: ListState::default(),
             run_receiver: None,
             run_stop: None,
         }
+    }
+
+    async fn test_app_with_config(
+        config: config::Config,
+        config_path: Option<PathBuf>,
+    ) -> Result<App> {
+        let config_path = config_path.unwrap_or_else(|| PathBuf::from("config.jsonc"));
+        App::with_config_path(config, config_path, None).await
     }
 
     fn select_field(app: &mut App, path: &[&str]) -> Result<()> {
@@ -527,6 +424,15 @@ mod tests {
             .iter()
             .position(|row| row.path.iter().map(String::as_str).eq(path.iter().copied()))
             .context("Test workflow field was not found")?;
+        Ok(())
+    }
+
+    fn select_config_field(app: &mut App, path: &[&str]) -> Result<()> {
+        app.config_selected = app
+            .config_rows()
+            .iter()
+            .position(|row| row.path.iter().map(String::as_str).eq(path.iter().copied()))
+            .context("Test config field was not found")?;
         Ok(())
     }
 
@@ -778,7 +684,7 @@ mod tests {
             workflows_directory: directory.path().to_path_buf(),
             ..Default::default()
         };
-        let mut app = App::new(config).await?;
+        let mut app = test_app_with_config(config, None).await?;
 
         app.screen = Screen::Files;
         app.dialog = Some(Dialog::Confirm {
@@ -802,7 +708,7 @@ mod tests {
             workflows_directory: directory.path().to_path_buf(),
             ..Default::default()
         };
-        let mut app = App::new(config).await?;
+        let mut app = test_app_with_config(config, None).await?;
 
         app.handle_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE))
             .await?;
@@ -827,7 +733,7 @@ mod tests {
             workflows_directory: directory.path().to_path_buf(),
             ..Default::default()
         };
-        let mut app = App::new(config).await?;
+        let mut app = test_app_with_config(config, None).await?;
 
         app.handle_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE))
             .await?;
@@ -855,7 +761,7 @@ mod tests {
             workflows_directory: directory.path().to_path_buf(),
             ..Default::default()
         };
-        let mut app = App::new(config).await?;
+        let mut app = test_app_with_config(config, None).await?;
         app.workflows[0]
             .document
             .as_mut()
@@ -891,7 +797,7 @@ mod tests {
             workflows_directory: directory.path().to_path_buf(),
             ..Default::default()
         };
-        let mut app = App::new(config).await?;
+        let mut app = test_app_with_config(config, None).await?;
         app.workflows[0]
             .document
             .as_mut()
@@ -918,7 +824,7 @@ mod tests {
             workflows_directory: directory.path().to_path_buf(),
             ..Default::default()
         };
-        let mut app = App::new(config).await?;
+        let mut app = test_app_with_config(config, None).await?;
         let mut draft = data::WorkflowEntry::draft();
         draft.document.as_mut().context("Draft document")?["name"] =
             serde_json::json!("Selected draft");
@@ -1054,6 +960,54 @@ mod tests {
     }
 
     #[test]
+    fn progress_history_scroll_waits_until_selection_leaves_the_viewport() -> Result<()> {
+        let mut app = test_app();
+        app.screen = Screen::Monitor;
+        app.run = Some(RunState {
+            name: "test".to_string(),
+            current_step: String::new(),
+            state: "Running".to_string(),
+            context: Value::Null,
+            progress: Vec::new(),
+            selected_progress: None,
+            error: None,
+        });
+        for index in 0..24 {
+            progress::apply_update(
+                app.run.as_mut().context("Run state was not initialized")?,
+                &WorkflowUpdate {
+                    progress: workflow::StepProgress::StepStarted { index },
+                    path: vec![workflow::ProgressPathSegment::Step { index }],
+                    step: workflow::workflow_data::step::WorkflowStepType::Wait(
+                        workflow::workflow_data::step::WaitStep { duration: 1 },
+                    ),
+                    context: Value::Null,
+                },
+            );
+        }
+
+        let backend = ratatui::backend::TestBackend::new(100, 30);
+        let mut terminal = ratatui::Terminal::new(backend)?;
+        terminal.draw(|frame| crate::ui::draw(frame, &mut app))?;
+        let offset_at_bottom = app.progress_list_state.offset();
+        assert!(offset_at_bottom > 0);
+
+        let mut selected = 23;
+        while selected > offset_at_bottom {
+            app.move_progress_selection(-1);
+            selected -= 1;
+            terminal.draw(|frame| crate::ui::draw(frame, &mut app))?;
+            assert_eq!(app.progress_list_state.offset(), offset_at_bottom);
+        }
+
+        app.move_progress_selection(-1);
+        terminal.draw(|frame| crate::ui::draw(frame, &mut app))?;
+        assert!(app.progress_list_state.offset() < offset_at_bottom);
+
+        Ok(())
+    }
+
+    #[test]
     fn relative_workflow_directory_drops_repeated_current_directory_components() {
         assert_eq!(
             normalize_path(std::path::Path::new("././workflows")),
@@ -1073,7 +1027,7 @@ mod tests {
             workflows_directory: directory.path().to_path_buf(),
             ..Default::default()
         };
-        let mut app = App::new(config).await?;
+        let mut app = test_app_with_config(config, None).await?;
         let mut entry = data::WorkflowEntry::draft();
         entry.path = Some(workflow_path);
         entry.document.as_mut().context("Draft document")?["steps"] =
@@ -1098,6 +1052,494 @@ mod tests {
                 .as_deref()
                 .is_some_and(|error| error.contains("already running"))
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn config_screen_edits_and_saves_documented_visual_fields() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let config_path = directory.path().join("config.jsonc");
+        let workflows_directory = directory.path().join("workflows");
+        let mut app = test_app();
+        app.config_path.clone_from(&config_path);
+        app.config
+            .workflows_directory
+            .clone_from(&workflows_directory);
+        app.config_document["workflowsDirectory"] =
+            serde_json::json!(workflows_directory.to_string_lossy());
+        app.config_baseline.clone_from(&app.config_document);
+        app.config_exists = false;
+        app.workflow_editing = false;
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE))
+            .await?;
+        assert_eq!(app.screen, Screen::Config);
+        select_config_field(&mut app, &["agent", "model"])?;
+        app.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE))
+            .await?;
+        for character in "model-name".chars() {
+            app.handle_key(KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE))
+                .await?;
+        }
+        app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL))
+            .await?;
+        assert_eq!(app.config_document["agent"]["model"], "model-name");
+        assert!(app.config_is_dirty());
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL))
+            .await?;
+        assert!(config_path.exists());
+        assert!(!app.config_is_dirty());
+        assert_eq!(
+            config::parse_jsonc(&tokio::fs::read_to_string(config_path).await?)?
+                .agent
+                .model,
+            "model-name"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn manual_config_edits_report_invalid_json_and_save_valid_jsonc() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let config_path = directory.path().join("config.jsonc");
+        let mut app = test_app();
+        app.config_path.clone_from(&config_path);
+
+        let invalid = app.save_manual_config(r#"{"browser":false}"#).await;
+        assert!(invalid.is_err());
+        assert!(!config_path.exists());
+
+        app.save_manual_config("// persisted comment\n{\"workflowsDirectory\":\"./custom\"}")
+            .await?;
+        let saved = tokio::fs::read_to_string(&config_path).await?;
+        assert!(saved.starts_with("// persisted comment"));
+        assert!(app.config_error.is_none());
+        assert!(!app.config_is_dirty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn config_reset_writes_default_config_and_refreshes_visual_state() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let config_path = directory.path().join("config.jsonc");
+        tokio::fs::write(&config_path, r#"{"browser":false}"#).await?;
+        let mut app = test_app();
+        app.config_path.clone_from(&config_path);
+        app.config_exists = true;
+        app.config_document["agent"]["model"] = serde_json::json!("changed");
+
+        app.reset_config().await?;
+
+        let saved = tokio::fs::read_to_string(&config_path).await?;
+        let parsed = config::parse_jsonc(&saved)?;
+        assert_eq!(parsed.workflows_directory, PathBuf::from("./workflows"));
+        assert!(!parsed.browser.headless);
+        assert_eq!(parsed.agent.model, "");
+        assert!(parsed.tui_colors.is_none());
+        assert_eq!(app.config_document["agent"]["model"], "");
+        assert!(!app.config_is_dirty());
+        assert!(app.config_error.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn missing_config_can_be_initialized_from_the_visual_screen() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let config_path = directory.path().join("config.jsonc");
+        let mut app = test_app();
+        app.config_path.clone_from(&config_path);
+        app.config_exists = false;
+        app.workflow_editing = false;
+        app.screen = Screen::Config;
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE))
+            .await?;
+
+        assert!(config_path.exists());
+        assert!(app.config_exists);
+        assert_eq!(
+            config::parse_jsonc(&tokio::fs::read_to_string(config_path).await?)?
+                .workflows_directory,
+            PathBuf::from("./workflows")
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn raw_config_editor_can_reset_its_buffer_to_defaults() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let config_path = directory.path().join("config.jsonc");
+        let mut app = test_app();
+        app.config_path.clone_from(&config_path);
+        app.config_exists = false;
+        app.screen = Screen::Config;
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('J'), KeyModifiers::NONE))
+            .await?;
+        app.handle_key(KeyEvent::new(KeyCode::Char('!'), KeyModifiers::NONE))
+            .await?;
+        app.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL))
+            .await?;
+        let Some(Dialog::Text { editor, .. }) = &app.dialog else {
+            anyhow::bail!("Raw config editor should remain open after reset");
+        };
+        assert_eq!(
+            editor.value(),
+            serde_json::to_string_pretty(&config::Config::default())?
+        );
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL))
+            .await?;
+        let parsed = config::parse_jsonc(&tokio::fs::read_to_string(config_path).await?)?;
+        assert_eq!(parsed.workflows_directory, PathBuf::from("./workflows"));
+        assert!(parsed.tui_colors.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn config_field_navigation_with_j_k() -> Result<()> {
+        let mut app = test_app();
+        app.screen = Screen::Config;
+        app.workflow_editing = false;
+
+        let initial_selected = app.config_selected;
+        let rows = app.config_rows();
+        let last_index = rows.len().saturating_sub(1);
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE))
+            .await?;
+        assert_eq!(app.config_selected, initial_selected + 1);
+
+        for _ in initial_selected + 1..last_index {
+            app.handle_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE))
+                .await?;
+        }
+        assert_eq!(app.config_selected, last_index);
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE))
+            .await?;
+        assert_eq!(app.config_selected, last_index - 1);
+
+        for _ in 0..last_index - 1 {
+            app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE))
+                .await?;
+        }
+        assert_eq!(app.config_selected, 0);
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE))
+            .await?;
+        assert_eq!(app.config_selected, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn config_collapse_and_expand_sections() -> Result<()> {
+        let mut app = test_app();
+        app.screen = Screen::Config;
+        app.workflow_editing = false;
+
+        select_config_field(&mut app, &["browser"])?;
+        assert!(
+            !app.config_collapsed_paths
+                .contains(&vec!["browser".to_string()])
+        );
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE))
+            .await?;
+        assert!(
+            app.config_collapsed_paths
+                .contains(&vec!["browser".to_string()])
+        );
+
+        let collapsed_rows = app.config_rows();
+        let has_children = collapsed_rows
+            .iter()
+            .any(|row| row.path.len() > 1 && row.path[0] == "browser");
+        assert!(!has_children, "Children should be hidden when collapsed");
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE))
+            .await?;
+        assert!(
+            !app.config_collapsed_paths
+                .contains(&vec!["browser".to_string()])
+        );
+
+        let expanded_rows = app.config_rows();
+        let has_children = expanded_rows
+            .iter()
+            .any(|row| row.path.len() > 1 && row.path[0] == "browser");
+        assert!(has_children, "Children should be visible when expanded");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn config_edit_boolean_field() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let config_path = directory.path().join("config.jsonc");
+        let mut app = test_app();
+        app.config_path.clone_from(&config_path);
+        app.config_exists = false;
+        app.workflow_editing = false;
+        app.screen = Screen::Config;
+
+        select_config_field(&mut app, &["browser", "headless"])?;
+        assert_eq!(app.config_document["browser"]["headless"], false);
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE))
+            .await?;
+        let Some(Dialog::ChooseTemplate { templates, .. }) = &app.dialog else {
+            anyhow::bail!("Expected ChooseTemplate dialog for boolean");
+        };
+        assert_eq!(templates.len(), 2);
+        assert_eq!(templates[0].0, "True");
+        assert_eq!(templates[1].0, "False");
+
+        // Current value is false (selected index 1), press Up to select True (index 0)
+        app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE))
+            .await?;
+        app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .await?;
+
+        assert_eq!(app.config_document["browser"]["headless"], true);
+        assert!(app.config_is_dirty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn config_edit_optional_string_field() -> Result<()> {
+        let mut app = test_app();
+        app.screen = Screen::Config;
+        app.workflow_editing = false;
+
+        select_config_field(&mut app, &["browser", "downloadsDir"])?;
+        assert!(app.config_document["browser"]["downloadsDir"].is_null());
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE))
+            .await?;
+        let Some(Dialog::Text { editor, .. }) = &app.dialog else {
+            anyhow::bail!("Expected Text dialog for string field");
+        };
+        assert_eq!(editor.value(), "");
+
+        for c in "/tmp/downloads".chars() {
+            app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE))
+                .await?;
+        }
+        app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL))
+            .await?;
+
+        assert_eq!(
+            app.config_document["browser"]["downloadsDir"],
+            "/tmp/downloads"
+        );
+        assert!(app.config_is_dirty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn config_undo_edits() -> Result<()> {
+        let mut app = test_app();
+        app.screen = Screen::Config;
+        app.workflow_editing = false;
+
+        select_config_field(&mut app, &["agent", "model"])?;
+        app.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE))
+            .await?;
+        for c in "first-model".chars() {
+            app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE))
+                .await?;
+        }
+        app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL))
+            .await?;
+        assert_eq!(app.config_document["agent"]["model"], "first-model");
+
+        // Second edit - need to clear the field first by using backspace
+        app.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE))
+            .await?;
+        // Clear existing text
+        for _ in 0.."first-model".len() {
+            app.handle_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE))
+                .await?;
+        }
+        for c in "second-model".chars() {
+            app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE))
+                .await?;
+        }
+        app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL))
+            .await?;
+        assert_eq!(app.config_document["agent"]["model"], "second-model");
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE))
+            .await?;
+        assert_eq!(app.config_document["agent"]["model"], "first-model");
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE))
+            .await?;
+        assert_eq!(app.config_document["agent"]["model"], "");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn config_add_tui_colors_section() -> Result<()> {
+        let mut app = test_app();
+        // Set tuiColors to null to test adding the section
+        app.config_document["tuiColors"] = Value::Null;
+        app.config_baseline["tuiColors"] = Value::Null;
+        app.screen = Screen::Config;
+        app.workflow_editing = false;
+
+        select_config_field(&mut app, &["tuiColors"])?;
+        assert!(app.config_document["tuiColors"].is_null());
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE))
+            .await?;
+
+        assert!(!app.config_document["tuiColors"].is_null());
+        assert!(app.config_document["tuiColors"].is_object());
+        assert!(app.config_document["tuiColors"]["background"].is_null());
+        assert!(app.config_document["tuiColors"]["accent"].is_null());
+        assert!(app.config_is_dirty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn config_reset_field_to_default() -> Result<()> {
+        let mut app = test_app();
+        app.screen = Screen::Config;
+        app.workflow_editing = false;
+
+        select_config_field(&mut app, &["agent", "model"])?;
+        app.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE))
+            .await?;
+        for c in "custom-model".chars() {
+            app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE))
+                .await?;
+        }
+        app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL))
+            .await?;
+        assert_eq!(app.config_document["agent"]["model"], "custom-model");
+
+        select_config_field(&mut app, &["agent", "model"])?;
+        app.handle_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE))
+            .await?;
+        assert_eq!(app.config_document["agent"]["model"], "");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn config_field_hint_shows_documentation() -> Result<()> {
+        let mut app = test_app();
+        app.screen = Screen::Config;
+        app.workflow_editing = false;
+
+        // Navigate to browser.headless using keys to trigger hint
+        select_config_field(&mut app, &["browser", "headless"])?;
+        // Simulate a key press to trigger hint
+        app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+            .await?;
+        app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE))
+            .await?;
+        assert_ne!(app.status, "");
+        assert!(app.status.to_lowercase().contains("headless"));
+
+        // Navigate to agent.apiKey
+        select_config_field(&mut app, &["agent", "apiKey"])?;
+        app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+            .await?;
+        app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE))
+            .await?;
+        assert_ne!(app.status, "");
+        assert!(app.status.to_lowercase().contains("api"));
+
+        // Navigate to tuiColors.accent
+        select_config_field(&mut app, &["tuiColors", "accent"])?;
+        app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+            .await?;
+        app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE))
+            .await?;
+        assert_ne!(app.status, "");
+        assert!(
+            app.status.to_lowercase().contains("accent")
+                || app.status.to_lowercase().contains("color")
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn config_save_persists_all_changes() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let config_path = directory.path().join("config.jsonc");
+        let mut app = test_app();
+        app.config_path.clone_from(&config_path);
+        app.config_exists = false;
+        app.workflow_editing = false;
+        app.screen = Screen::Config;
+
+        select_config_field(&mut app, &["browser", "headless"])?;
+        app.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE))
+            .await?;
+        // Current value is false (selected index 1), press Up to select True (index 0)
+        app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE))
+            .await?;
+        app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .await?;
+
+        select_config_field(&mut app, &["agent", "model"])?;
+        app.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE))
+            .await?;
+        for c in "saved-model".chars() {
+            app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE))
+                .await?;
+        }
+        app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL))
+            .await?;
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL))
+            .await?;
+
+        let content = tokio::fs::read_to_string(&config_path).await?;
+        let parsed = config::parse_jsonc(&content)?;
+        assert!(parsed.browser.headless);
+        assert_eq!(parsed.agent.model, "saved-model");
+        assert!(!app.config_is_dirty());
+        assert!(app.config_exists);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn config_invalid_json_reported_without_saving() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let config_path = directory.path().join("config.jsonc");
+        let mut app = test_app();
+        app.config_path.clone_from(&config_path);
+        app.config_exists = false; // Use default config since file doesn't exist
+        app.screen = Screen::Config;
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('J'), KeyModifiers::NONE))
+            .await?;
+
+        let Some(Dialog::Text { editor, .. }) = &app.dialog else {
+            anyhow::bail!("Expected raw config editor");
+        };
+        let mut editor = editor.clone();
+        for c in "invalid json".chars() {
+            editor.insert(c);
+        }
+
+        app.dialog = Some(Dialog::Text {
+            title: "Raw config JSONC · Ctrl+R reset defaults".to_string(),
+            editor,
+            commit: TextCommit::ConfigDocument,
+            input_kind: TextInputKind::Text,
+        });
+
+        app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL))
+            .await?;
+
+        assert!(!config_path.exists());
+        assert!(app.status_is_error);
+        assert!(app.status.contains("invalid"));
         Ok(())
     }
 }

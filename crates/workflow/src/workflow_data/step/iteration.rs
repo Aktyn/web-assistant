@@ -90,34 +90,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_for_each_step_deserialize_minimal() {
+    fn test_for_each_step_deserialize_minimal() -> anyhow::Result<()> {
         let json = r#"{"contextName":"item","items":{"type":"file","sourceFile":"data.json"},"steps":[],
 "preserveContext":false}"#;
-        let step: ForEachStep = serde_json::from_str(json).unwrap();
+        let step: ForEachStep = serde_json::from_str(json)?;
         assert_eq!(step.context_name, "item");
         assert!(matches!(step.items, IterationItems::File(_)));
         assert!(!step.preserve_context);
+        Ok(())
     }
 
     #[test]
-    fn test_for_each_step_preserve_context_default_false() {
+    fn test_for_each_step_preserve_context_default_false() -> anyhow::Result<()> {
         let json = r#"{"contextName":"i","items":{"type":"file","sourceFile":"f"},"steps":[]}"#;
-        let step: ForEachStep = serde_json::from_str(json).unwrap();
+        let step: ForEachStep = serde_json::from_str(json)?;
         assert!(!step.preserve_context);
+        Ok(())
     }
 
     #[test]
-    fn test_for_each_step_preserve_context_true() {
+    fn test_for_each_step_preserve_context_true() -> anyhow::Result<()> {
         let json = r#"{"contextName":"i","items":{"type":"file","sourceFile":"f"},"steps":[],"preserveContext":true}"#;
-        let step: ForEachStep = serde_json::from_str(json).unwrap();
+        let step: ForEachStep = serde_json::from_str(json)?;
         assert!(step.preserve_context);
+        Ok(())
     }
 
     #[test]
-    fn test_for_each_step_on_error_steps() {
+    fn test_for_each_step_on_error_steps() -> anyhow::Result<()> {
         let json = r#"{"contextName":"i","items":{"type":"file","sourceFile":"f"},"steps":[],"onError":[{"type":"abort","message":"fail"}]}"#;
-        let step: ForEachStep = serde_json::from_str(json).unwrap();
-        assert_eq!(step.on_error.as_ref().map(|v| v.len()), Some(1));
+        let step: ForEachStep = serde_json::from_str(json)?;
+        assert_eq!(step.on_error.as_ref().map(Vec::len), Some(1));
+        Ok(())
     }
 
     #[test]
@@ -144,17 +148,18 @@ mod tests {
     }
 
     #[test]
-    fn test_file_iterator_roundtrip() {
+    fn test_file_iterator_roundtrip() -> anyhow::Result<()> {
         let iter = FileIterator {
             source_file: PathBuf::from("/tmp/items.csv"),
         };
-        let json = serde_json::to_string(&iter).unwrap();
-        let parsed: FileIterator = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&iter)?;
+        let parsed: FileIterator = serde_json::from_str(&json)?;
         assert_eq!(parsed.source_file, iter.source_file);
+        Ok(())
     }
 
     #[test]
-    fn test_for_each_step_full_roundtrip() {
+    fn test_for_each_step_full_roundtrip() -> anyhow::Result<()> {
         let step = ForEachStep {
             context_name: "item".to_string(),
             items: IterationItems::File(FileIterator {
@@ -165,10 +170,11 @@ mod tests {
             steps: vec![],
             on_error: Some(vec![]),
         };
-        let json = serde_json::to_string(&step).unwrap();
-        let parsed: ForEachStep = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&step)?;
+        let parsed: ForEachStep = serde_json::from_str(&json)?;
         assert_eq!(parsed.context_name, "item");
         assert!(parsed.preserve_context);
         assert!(matches!(parsed.order, IterationOrder::Reversed));
+        Ok(())
     }
 }

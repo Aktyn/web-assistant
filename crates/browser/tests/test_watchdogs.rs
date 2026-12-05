@@ -38,7 +38,7 @@ fn test_security_block_and_allow_chain() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn test_captcha_wait_result_roundtrip() {
+fn test_captcha_wait_result_roundtrip() -> Result<(), serde_json::Error> {
     let wr = CaptchaWaitResult {
         waited: true,
         vendor: "cloudflare".into(),
@@ -46,27 +46,29 @@ fn test_captcha_wait_result_roundtrip() {
         duration_ms: 3400,
         result: CaptchaResultType::Success,
     };
-    let json = serde_json::to_string(&wr).unwrap();
-    let decoded: CaptchaWaitResult = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&wr)?;
+    let decoded: CaptchaWaitResult = serde_json::from_str(&json)?;
     assert_eq!(decoded.duration_ms, 3400);
     assert_eq!(decoded.vendor, "cloudflare");
     assert_eq!(decoded.result, CaptchaResultType::Success);
+    Ok(())
 }
 
 #[test]
-fn test_download_state_serde_snake_case() {
+fn test_download_state_serde_snake_case() -> Result<(), serde_json::Error> {
     assert_eq!(
-        serde_json::to_string(&DownloadState::InProgress).unwrap(),
+        serde_json::to_string(&DownloadState::InProgress)?,
         "\"in_progress\""
     );
     assert_eq!(
-        serde_json::to_string(&DownloadState::Completed).unwrap(),
+        serde_json::to_string(&DownloadState::Completed)?,
         "\"completed\""
     );
     assert_eq!(
-        serde_json::to_string(&DownloadState::Canceled).unwrap(),
+        serde_json::to_string(&DownloadState::Canceled)?,
         "\"canceled\""
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -106,7 +108,7 @@ fn test_download_item_partial_update() {
 }
 
 #[test]
-fn test_download_item_serialization() {
+fn test_download_item_serialization() -> Result<(), serde_json::Error> {
     let item = DownloadItem {
         guid: "g-1".into(),
         url: "https://cdn.example.com/data.bin".into(),
@@ -116,7 +118,8 @@ fn test_download_item_serialization() {
         received_bytes: 1024,
         state: DownloadState::Completed,
     };
-    let json = serde_json::to_string(&item).unwrap();
+    let json = serde_json::to_string(&item)?;
     assert!(json.contains("\"g-1\""));
     assert!(json.contains("\"completed\""));
+    Ok(())
 }

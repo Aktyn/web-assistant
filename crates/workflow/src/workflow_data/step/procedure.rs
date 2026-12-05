@@ -15,22 +15,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_run_procedure_step_deserialize() {
+    fn test_run_procedure_step_deserialize() -> anyhow::Result<()> {
         let json = r#"{"procedure":"my-proc"}"#;
-        let step: RunProcedureStep = serde_json::from_str(json).unwrap();
+        let step: RunProcedureStep = serde_json::from_str(json)?;
         assert_eq!(step.procedure, "my-proc");
+        Ok(())
     }
 
     #[test]
-    fn test_run_procedure_step_serialize() {
+    fn test_run_procedure_step_serialize() -> anyhow::Result<()> {
         let step = RunProcedureStep {
             procedure: "login".to_string(),
         };
-        let json = serde_json::to_string(&step).unwrap();
+        let json = serde_json::to_string(&step)?;
         assert!(json.contains("my-proc") || json.contains("\"procedure\":\"login\""));
         // Actually verify it contains the expected procedure name
-        let parsed: RunProcedureStep = serde_json::from_str(&json).unwrap();
+        let parsed: RunProcedureStep = serde_json::from_str(&json)?;
         assert_eq!(parsed.procedure, "login");
+        Ok(())
     }
 
     #[test]
@@ -53,12 +55,13 @@ mod tests {
     }
 
     #[test]
-    fn test_run_procedure_step_empty_name() {
+    fn test_run_procedure_step_empty_name() -> anyhow::Result<()> {
         let step = RunProcedureStep {
-            procedure: "".to_string(),
+            procedure: String::new(),
         };
-        let json = serde_json::to_string(&step).unwrap();
-        let parsed: RunProcedureStep = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&step)?;
+        let parsed: RunProcedureStep = serde_json::from_str(&json)?;
         assert_eq!(parsed.procedure, "");
+        Ok(())
     }
 }

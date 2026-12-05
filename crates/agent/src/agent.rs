@@ -371,7 +371,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_parse_agent_output_standard() {
+    fn test_parse_agent_output_standard() -> Result<()> {
         let raw = r#"{
             "thought": "I need to navigate to github",
             "action": {
@@ -381,7 +381,7 @@ mod tests {
             }
         }"#;
 
-        let output = parse_agent_output(raw).unwrap();
+        let output = parse_agent_output(raw)?;
         assert_eq!(
             output.thought.as_deref(),
             Some("I need to navigate to github")
@@ -391,12 +391,13 @@ mod tests {
             Action::Navigate { url } => {
                 assert_eq!(url, "https://github.com/browser-use/browser-use");
             }
-            _ => panic!("Expected Navigate action"),
+            other => return Err(anyhow!("Expected Navigate action, got {other:?}")),
         }
+        Ok(())
     }
 
     #[test]
-    fn test_parse_agent_output_done() {
+    fn test_parse_agent_output_done() -> Result<()> {
         let raw = r#"```json
         {
             "thought": "Found stars",
@@ -409,19 +410,20 @@ mod tests {
         }
         ```"#;
 
-        let output = parse_agent_output(raw).unwrap();
+        let output = parse_agent_output(raw)?;
         assert_eq!(output.action.len(), 1);
         match &output.action[0] {
             Action::Done { text, success } => {
                 assert_eq!(text, "55.4k stars");
-                assert!(success);
+                assert!(*success);
             }
-            _ => panic!("Expected Done action"),
+            other => return Err(anyhow!("Expected Done action, got {other:?}")),
         }
+        Ok(())
     }
 
     #[test]
-    fn test_parse_agent_output_multiple_actions() {
+    fn test_parse_agent_output_multiple_actions() -> Result<()> {
         let raw = r#"{
             "action": [
                 {"click": {"index": 1}},
@@ -429,75 +431,80 @@ mod tests {
             ]
         }"#;
 
-        let output = parse_agent_output(raw).unwrap();
+        let output = parse_agent_output(raw)?;
         assert_eq!(output.action.len(), 2);
         match &output.action[0] {
             Action::Click { index } => assert_eq!(*index, 1),
-            _ => panic!("Expected Click action"),
+            other => return Err(anyhow!("Expected Click action, got {other:?}")),
         }
         match &output.action[1] {
             Action::Input { index, text } => {
                 assert_eq!(*index, 2);
                 assert_eq!(text, "hello");
             }
-            _ => panic!("Expected Input action"),
+            other => return Err(anyhow!("Expected Input action, got {other:?}")),
         }
+        Ok(())
     }
 
     #[test]
-    fn test_parse_agent_output_single_action_object() {
+    fn test_parse_agent_output_single_action_object() -> Result<()> {
         let raw = r#"{
             "action": {"scroll": {"amount": 500}}
         }"#;
 
-        let output = parse_agent_output(raw).unwrap();
+        let output = parse_agent_output(raw)?;
         assert_eq!(output.action.len(), 1);
         match &output.action[0] {
             Action::Scroll { amount } => assert_eq!(*amount, 500),
-            _ => panic!("Expected Scroll action"),
+            other => return Err(anyhow!("Expected Scroll action, got {other:?}")),
         }
+        Ok(())
     }
 
     #[test]
-    fn test_parse_agent_output_wait_action() {
+    fn test_parse_agent_output_wait_action() -> Result<()> {
         let raw = r#"{
             "action": [{"wait": {"seconds": 5}}]
         }"#;
 
-        let output = parse_agent_output(raw).unwrap();
+        let output = parse_agent_output(raw)?;
         match &output.action[0] {
             Action::Wait { seconds } => assert_eq!(*seconds, 5),
-            _ => panic!("Expected Wait action"),
+            other => return Err(anyhow!("Expected Wait action, got {other:?}")),
         }
+        Ok(())
     }
 
     #[test]
-    fn test_parse_agent_output_extract_action() {
+    fn test_parse_agent_output_extract_action() -> Result<()> {
         let raw = r#"{
             "action": [{"extract": {"query": "price"}}]
         }"#;
 
-        let output = parse_agent_output(raw).unwrap();
+        let output = parse_agent_output(raw)?;
         match &output.action[0] {
             Action::Extract { query } => assert_eq!(query, "price"),
-            _ => panic!("Expected Extract action"),
+            other => return Err(anyhow!("Expected Extract action, got {other:?}")),
         }
+        Ok(())
     }
 
     #[test]
-    fn test_parse_agent_output_custom_action() {
+    fn test_parse_agent_output_custom_action() -> Result<()> {
         let raw = r#"{
             "action": {"custom": {"key": "value"}}
         }"#;
 
-        let output = parse_agent_output(raw).unwrap();
+        let output = parse_agent_output(raw)?;
         match &output.action[0] {
             Action::Custom(val) => {
                 // Custom actions are stored as-is, the key should be there
                 assert_eq!(val["custom"]["key"], "value");
             }
-            _ => panic!("Expected Custom action"),
+            other => return Err(anyhow!("Expected Custom action, got {other:?}")),
         }
+        Ok(())
     }
 
     #[test]
@@ -550,18 +557,19 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_agent_output_fallback_single_key() {
+    fn test_parse_agent_output_fallback_single_key() -> Result<()> {
         // When action is not an array, try individual keys
         let raw = r#"{
             "click": {"index": 3}
         }"#;
 
-        let output = parse_agent_output(raw).unwrap();
+        let output = parse_agent_output(raw)?;
         assert_eq!(output.action.len(), 1);
         match &output.action[0] {
             Action::Click { index } => assert_eq!(*index, 3),
-            _ => panic!("Expected Click action from fallback"),
+            other => return Err(anyhow!("Expected Click action from fallback, got {other:?}")),
         }
+        Ok(())
     }
 
     #[test]
@@ -664,7 +672,7 @@ mod tests {
     // =========================================================================
 
     #[test]
-    fn test_parse_all_action_types() {
+    fn test_parse_all_action_types() -> Result<()> {
         let all_actions_raw = r#"{
             "action": [
                 {"navigate": {"url": "https://example.com"}},
@@ -677,47 +685,48 @@ mod tests {
             ]
         }"#;
 
-        let output = parse_agent_output(all_actions_raw).unwrap();
+        let output = parse_agent_output(all_actions_raw)?;
         assert_eq!(output.action.len(), 7);
 
         match &output.action[0] {
             Action::Navigate { url } => assert_eq!(url, "https://example.com"),
-            _ => panic!("Expected Navigate"),
+            other => return Err(anyhow!("Expected Navigate, got {other:?}")),
         }
         match &output.action[1] {
             Action::Click { index } => assert_eq!(*index, 1),
-            _ => panic!("Expected Click"),
+            other => return Err(anyhow!("Expected Click, got {other:?}")),
         }
         match &output.action[2] {
             Action::Input { index, text } => {
                 assert_eq!(*index, 2);
                 assert_eq!(text, "hello");
             }
-            _ => panic!("Expected Input"),
+            other => return Err(anyhow!("Expected Input, got {other:?}")),
         }
         match &output.action[3] {
             Action::Scroll { amount } => assert_eq!(*amount, 100),
-            _ => panic!("Expected Scroll"),
+            other => return Err(anyhow!("Expected Scroll, got {other:?}")),
         }
         match &output.action[4] {
             Action::Wait { seconds } => assert_eq!(*seconds, 2),
-            _ => panic!("Expected Wait"),
+            other => return Err(anyhow!("Expected Wait, got {other:?}")),
         }
         match &output.action[5] {
             Action::Extract { query } => assert_eq!(query, "price"),
-            _ => panic!("Expected Extract"),
+            other => return Err(anyhow!("Expected Extract, got {other:?}")),
         }
         match &output.action[6] {
             Action::Done { text, success } => {
                 assert_eq!(text, "finished");
                 assert!(*success);
             }
-            _ => panic!("Expected Done"),
+            other => return Err(anyhow!("Expected Done, got {other:?}")),
         }
+        Ok(())
     }
 
     #[test]
-    fn test_parse_output_with_thought_and_memory() {
+    fn test_parse_output_with_thought_and_memory() -> Result<()> {
         let raw = r#"{
             "thought": "Navigating first",
             "memory": "User is logged in",
@@ -725,25 +734,27 @@ mod tests {
             "action": [{"navigate": {"url": "https://form.example.com"}}]
         }"#;
 
-        let output = parse_agent_output(raw).unwrap();
+        let output = parse_agent_output(raw)?;
         assert_eq!(output.thought.as_deref(), Some("Navigating first"));
         assert_eq!(output.memory.as_deref(), Some("User is logged in"));
         assert_eq!(output.next_goal.as_deref(), Some("Fill form"));
+        Ok(())
     }
 
     #[test]
-    fn test_single_action_as_object_parsed_correctly() {
+    fn test_single_action_as_object_parsed_correctly() -> Result<()> {
         // When action is a single object (not array)
         let raw = r#"{
             "action": {"click": {"index": 5}}
         }"#;
 
-        let output = parse_agent_output(raw).unwrap();
+        let output = parse_agent_output(raw)?;
         assert_eq!(output.action.len(), 1);
         match &output.action[0] {
             Action::Click { index } => assert_eq!(*index, 5),
-            _ => panic!("Expected Click"),
+            other => return Err(anyhow!("Expected Click, got {other:?}")),
         }
+        Ok(())
     }
 
     // =========================================================================
@@ -751,8 +762,8 @@ mod tests {
     // =========================================================================
 
     #[tokio::test]
-    async fn test_save_history_to_file() {
-        let temp_dir = tempfile::tempdir().unwrap();
+    async fn test_save_history_to_file() -> Result<()> {
+        let temp_dir = tempfile::tempdir()?;
         let file_path = temp_dir.path().join("history.json");
 
         // Build some history manually
@@ -775,13 +786,14 @@ mod tests {
             }],
         };
 
-        let result = history.save_to_file(&file_path).await;
-        assert!(result.is_ok());
+        history.save_to_file(&file_path).await?;
         assert!(file_path.exists());
 
         // Verify we can load it back
-        let loaded = AgentHistoryList::load_from_file(&file_path).await.unwrap();
+        let loaded = AgentHistoryList::load_from_file(&file_path).await?;
         assert_eq!(loaded.len(), 1);
+
+        Ok(())
     }
 
     #[test]
@@ -799,18 +811,19 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_agent_output_done_with_success_false() {
+    fn test_parse_agent_output_done_with_success_false() -> Result<()> {
         let raw = r#"{
             "action": [{"done": {"text": "failed", "success": false}}]
         }"#;
-        let output = parse_agent_output(raw).unwrap();
+        let output = parse_agent_output(raw)?;
         match &output.action[0] {
             Action::Done { text, success } => {
                 assert_eq!(text, "failed");
                 assert!(!success);
             }
-            _ => panic!("Expected Done"),
+            other => return Err(anyhow!("Expected Done, got {other:?}")),
         }
+        Ok(())
     }
 
     #[test]

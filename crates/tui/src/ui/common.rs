@@ -1,8 +1,4 @@
-use ratatui::{
-    layout::HorizontalAlignment,
-    symbols::merge::MergeStrategy,
-    widgets::{Block, BorderType},
-};
+use ratatui::{layout::HorizontalAlignment, symbols::merge::MergeStrategy, widgets::Block};
 
 pub(crate) fn focused_block(
     title: impl Into<ratatui::text::Line<'static>>,
@@ -27,11 +23,11 @@ pub(crate) fn focused_block(
         } else {
             palette.border
         })
-        .border_type(if focused {
-            BorderType::Thick
-        } else {
-            BorderType::Plain
-        })
+    // .border_type(if focused {
+    //     BorderType::Thick
+    // } else {
+    //     BorderType::Plain
+    // })
 }
 
 pub(crate) fn truncate_to_width(text: &str, width: u16) -> String {

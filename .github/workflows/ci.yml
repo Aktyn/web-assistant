@@ -46,6 +46,9 @@ jobs:
       - name: Build
         run: cargo build
 
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
       - name: Test
         run: cargo test --workspace
 
@@ -53,5 +56,4 @@ jobs:
         run: cargo install cargo-tarpaulin --locked
 
       - name: Coverage
-        # TODO: increase this threshold before first release
-        run: cargo tarpaulin --workspace --timeout 600 --fail-under 50
+        run: cargo tarpaulin --workspace --timeout 600 --fail-under 60

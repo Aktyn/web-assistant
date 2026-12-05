@@ -79,17 +79,17 @@ impl Workflow {
 }
 
 #[cfg(test)]
-#[allow(clippy::match_wildcard_for_single_variants)]
 mod tests {
     use super::workflow_loader::load_from_directory;
     use super::*;
+    use anyhow::{Result, bail};
     pub(crate) use workflow_loader::{JsonFile, load_from_file};
 
     #[tokio::test]
-    async fn test_workflow_data_json_valid_file() {
+    async fn test_workflow_data_json_valid_file() -> Result<()> {
         let json_content = "{\"name\": \"Test Workflow\", \"steps\":[]}";
-        let tmp = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(tmp.path(), json_content).unwrap();
+        let tmp = tempfile::NamedTempFile::new()?;
+        std::fs::write(tmp.path(), json_content)?;
         let path = tmp.path().to_path_buf();
         let json = JsonFile::from_raw(path.clone(), json_content.to_string());
         let workflow = Workflow::new(json);
@@ -97,13 +97,14 @@ mod tests {
             WorkflowState::Valid(data) => {
                 assert_eq!(data.name, "Test Workflow");
             }
-            _ => panic!("Expected Valid variant"),
+            state => bail!("Expected Valid variant, got {state:?}"),
         }
         assert_eq!(workflow.file_path, Some(path));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_workflow_data_json_invalid_json() {
+    async fn test_workflow_data_json_invalid_json() -> Result<()> {
         let json = JsonFile::from_raw(
             PathBuf::from("/fake/path.json"),
             "{invalid json".to_string(),
@@ -111,12 +112,13 @@ mod tests {
         let workflow = Workflow::new(json);
         match &workflow.state {
             WorkflowState::Invalid(_) => {} // expected
-            _ => panic!("Expected Error variant"),
+            state => bail!("Expected Error variant, got {state:?}"),
         }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_workflow_data_json_missing_name_field() {
+    async fn test_workflow_data_json_missing_name_field() -> Result<()> {
         let json = JsonFile::from_raw(
             PathBuf::from("/fake/path2.json"),
             r#"{"other": "value"}"#.to_string(),
@@ -124,22 +126,24 @@ mod tests {
         let workflow = Workflow::new(json);
         match &workflow.state {
             WorkflowState::Invalid(_) => {} // missing required `name` field → deserialize error
-            _ => panic!("Expected Error variant"),
+            state => bail!("Expected Error variant, got {state:?}"),
         }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_workflow_data_json_empty_object() {
+    async fn test_workflow_data_json_empty_object() -> Result<()> {
         let json = JsonFile::from_raw(PathBuf::from("/fake/path3.json"), "{}".to_string());
         let workflow = Workflow::new(json);
         match &workflow.state {
             WorkflowState::Invalid(_) => {}
-            _ => panic!("Expected Error variant"),
+            state => bail!("Expected Error variant, got {state:?}"),
         }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_workflow_data_json_null_name() {
+    async fn test_workflow_data_json_null_name() -> Result<()> {
         let json = JsonFile::from_raw(
             PathBuf::from("/fake/path4.json"),
             r#"{"name": null}"#.to_string(),
@@ -147,8 +151,9 @@ mod tests {
         let workflow = Workflow::new(json);
         match &workflow.state {
             WorkflowState::Invalid(_) => {}
-            _ => panic!("Expected Error variant"),
+            state => bail!("Expected Error variant, got {state:?}"),
         }
+        Ok(())
     }
 
     #[test]
@@ -166,7 +171,7 @@ mod tests {
     }
 
     #[test]
-    fn test_workflow_state_variant_match() {
+    fn test_workflow_state_variant_match() -> Result<()> {
         let state = WorkflowState::Valid(WorkflowData {
             name: "ok".to_string(),
             description: None,
@@ -176,8 +181,9 @@ mod tests {
         });
         match state {
             WorkflowState::Valid(d) => assert_eq!(d.name, "ok"),
-            _ => panic!("Expected Valid variant"),
+            state => bail!("Expected Valid variant, got {state:?}"),
         }
+        Ok(())
     }
 
     #[test]
@@ -194,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn test_workflow_new_draft_has_no_path() {
+    fn test_workflow_new_draft_has_no_path() -> Result<()> {
         let draft = Workflow::new_draft();
         assert!(draft.file_path.is_none());
         match &draft.state {
@@ -202,12 +208,13 @@ mod tests {
                 assert_eq!(d.name, "Draft workflow");
                 assert!(d.description.is_none());
             }
-            _ => panic!("Expected Valid variant"),
+            state => bail!("Expected Valid variant, got {state:?}"),
         }
+        Ok(())
     }
 
     #[test]
-    fn test_workflow_state_error_contains_message() {
+    fn test_workflow_state_error_contains_message() -> Result<()> {
         let json = JsonFile::from_raw(PathBuf::from("/tmp/bad.json"), "{invalid".to_string());
         let wf = Workflow::new(json);
         match &wf.state {
@@ -217,8 +224,9 @@ mod tests {
                 let err_str = e.to_string();
                 assert!(!err_str.is_empty(), "error message should not be empty");
             }
-            _ => panic!("Expected Error variant"),
+            state => bail!("Expected Error variant, got {state:?}"),
         }
+        Ok(())
     }
 
     #[test]
@@ -235,107 +243,115 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_load_from_directory_empty_returns_empty() {
-        let tmp = tempfile::tempdir().unwrap();
-        let workflows = load_from_directory(tmp.path()).await.unwrap();
+    async fn test_load_from_directory_empty_returns_empty() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let workflows = load_from_directory(tmp.path()).await?;
         assert!(workflows.is_empty());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_load_from_directory_nonexistent_returns_empty() {
+    async fn test_load_from_directory_nonexistent_returns_empty() -> Result<()> {
         let nonexistent = PathBuf::from("/tmp/does_not_exist_xyz_12345");
         let result = load_from_directory(&nonexistent).await;
         assert!(result.is_err());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_load_from_directory_with_valid_file() {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn test_load_from_directory_with_valid_file() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("test.json");
         tokio::fs::write(
             &path,
             r#"{"name":"MyWorkflow","description":"desc","steps":[]}"#,
         )
-        .await
-        .unwrap();
-        let workflows = load_from_directory(tmp.path()).await.unwrap();
+        .await?;
+        let workflows = load_from_directory(tmp.path()).await?;
         assert_eq!(workflows.len(), 1);
         match &workflows[0].state {
             WorkflowState::Valid(d) => {
                 assert_eq!(d.name, "MyWorkflow");
                 assert_eq!(d.description.as_deref(), Some("desc"));
             }
-            _ => panic!("Expected Valid variant"),
+            state => bail!("Expected Valid variant, got {state:?}"),
         }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_load_from_directory_ignores_non_json_files() {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn test_load_from_directory_ignores_non_json_files() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
         // Write a non-json file that should be ignored.
         tokio::fs::write(tmp.path().join("readme.txt"), "hello")
-            .await
-            .unwrap();
-        let workflows = load_from_directory(tmp.path()).await.unwrap();
+            .await?;
+        let workflows = load_from_directory(tmp.path()).await?;
         assert!(workflows.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn test_workflow_data_deserialization_missing_description_defaults_to_none() {
+    fn test_workflow_data_deserialization_missing_description_defaults_to_none() -> Result<()> {
         let json_str = r#"{"name":"NoDesc","steps":[]}"#;
-        let data: WorkflowData = serde_json::from_str(json_str).unwrap();
+        let data: WorkflowData = serde_json::from_str(json_str)?;
         assert_eq!(data.name, "NoDesc");
         assert!(data.description.is_none());
+        Ok(())
     }
 
     #[test]
-    fn test_workflow_data_deserialization_full() {
+    fn test_workflow_data_deserialization_full() -> Result<()> {
         let json_str = r#"{"name":"Full","description":"A full workflow","steps":[]}"#;
-        let data: WorkflowData = serde_json::from_str(json_str).unwrap();
+        let data: WorkflowData = serde_json::from_str(json_str)?;
         assert_eq!(data.name, "Full");
         assert_eq!(data.description.as_deref(), Some("A full workflow"));
+        Ok(())
     }
 
     /// Ensure deserializing invalid JSON fails gracefully without panicking.
     #[test]
-    fn test_invalid_json_does_not_panic_on_parse() {
-        let result = std::panic::catch_unwind(|| {
-            let _json: WorkflowData = serde_json::from_str("not json at all").unwrap();
-        });
-        assert!(result.is_err());
+    fn test_invalid_json_does_not_panic_on_parse() -> Result<()> {
+        let caught =
+            std::panic::catch_unwind(|| serde_json::from_str::<WorkflowData>("not json at all"));
+        match caught {
+            Ok(parsed) => assert!(parsed.is_err()),
+            Err(_) => bail!("serde_json::from_str panicked on invalid input"),
+        }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_load_from_file_valid_workflow() {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn test_load_from_file_valid_workflow() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("workflow.json");
         tokio::fs::write(
             &path,
             r#"{"name":"FromFile","description":"desc","steps":[]}"#,
         )
-        .await
-        .unwrap();
-        let workflow = load_from_file(&path).await.unwrap();
+        .await?;
+        let workflow = load_from_file(&path).await?;
         assert!(workflow.file_path.is_some());
         match &workflow.state {
             WorkflowState::Valid(data) => {
                 assert_eq!(data.name, "FromFile");
                 assert_eq!(data.description.as_deref(), Some("desc"));
             }
-            _ => panic!("Expected Valid variant"),
+            state => bail!("Expected Valid variant, got {state:?}"),
         }
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_load_from_file_nonexistent_path() {
+    async fn test_load_from_file_nonexistent_path() -> Result<()> {
         let nonexistent = PathBuf::from("/tmp/does_not_exist_for_workflow_xyz.json");
         let result = load_from_file(&nonexistent).await;
         assert!(result.is_err());
         assert!(
             result
-                .unwrap_err()
-                .to_string()
-                .contains("File does not exist")
+                .err()
+                .map(|error| error.to_string())
+                .is_some_and(|message| message.contains("File does not exist"))
         );
+        Ok(())
     }
 }

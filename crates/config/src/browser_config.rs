@@ -44,7 +44,7 @@ mod tests {
     }
 
     #[test]
-    fn test_browser_config_serializes_with_snake_case_aliases() {
+    fn test_browser_config_serializes_with_snake_case_aliases() -> Result<(), serde_json::Error> {
         let config = BrowserConfig {
             headless: true,
             executable_path: Some(PathBuf::from("/usr/bin/chrome")),
@@ -52,18 +52,19 @@ mod tests {
             downloads_dir: Some(PathBuf::from("/tmp/downloads")),
             cdp_url: Some("http://localhost:9222".to_string()),
         };
-        let json = serde_json::to_value(&config).unwrap();
+        let json = serde_json::to_value(&config)?;
         assert_eq!(json["headless"], true);
         assert_eq!(json["executablePath"], "/usr/bin/chrome");
         assert_eq!(json["userDataDir"], "/tmp/user-data");
         assert_eq!(json["downloadsDir"], "/tmp/downloads");
         assert_eq!(json["cdpUrl"], "http://localhost:9222");
+        Ok(())
     }
 
     #[test]
-    fn test_browser_config_deserializes_with_camel_case_aliases() {
+    fn test_browser_config_deserializes_with_camel_case_aliases() -> Result<(), serde_json::Error> {
         let json = "{\"headless\": true, \"executablePath\": \"/usr/bin/chrome\", \"userDataDir\": \"/tmp/user-data\", \"downloadsDir\": \"/tmp/downloads\", \"cdpUrl\": \"http://localhost:9222\"}";
-        let config: BrowserConfig = serde_json::from_str(json).unwrap();
+        let config: BrowserConfig = serde_json::from_str(json)?;
         assert!(config.headless);
         assert_eq!(
             config.executable_path,
@@ -72,6 +73,7 @@ mod tests {
         assert_eq!(config.user_data_dir, Some(PathBuf::from("/tmp/user-data")));
         assert_eq!(config.downloads_dir, Some(PathBuf::from("/tmp/downloads")));
         assert_eq!(config.cdp_url, Some("http://localhost:9222".to_string()));
+        Ok(())
     }
 
     #[test]
@@ -86,11 +88,12 @@ mod tests {
     }
 
     #[test]
-    fn test_browser_config_deserializes_minimal() {
+    fn test_browser_config_deserializes_minimal() -> Result<(), serde_json::Error> {
         let json = r#"{"headless": true}"#;
-        let config: BrowserConfig = serde_json::from_str(json).unwrap();
+        let config: BrowserConfig = serde_json::from_str(json)?;
         assert!(config.headless);
         assert!(config.executable_path.is_none());
+        Ok(())
     }
 
     #[test]

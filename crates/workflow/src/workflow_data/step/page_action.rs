@@ -109,42 +109,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_page_action_step_defaults_page_index() {
+    fn test_page_action_step_defaults_page_index() -> anyhow::Result<()> {
         let json = r#"{"action":{"type":"navigate","url":"https://example.com"}}"#;
-        let step: PageActionStep = serde_json::from_str(json).unwrap();
+        let step: PageActionStep = serde_json::from_str(json)?;
         assert_eq!(step.page_index, 0);
         assert!(matches!(step.action, PageAction::Navigate(_)));
+        Ok(())
     }
 
     #[test]
-    fn test_page_action_step_explicit_page_index() {
+    fn test_page_action_step_explicit_page_index() -> anyhow::Result<()> {
         let json = r#"{"pageIndex":2,"action":{"type":"navigate","url":"https://example.com"}}"#;
-        let step: PageActionStep = serde_json::from_str(json).unwrap();
+        let step: PageActionStep = serde_json::from_str(json)?;
         assert_eq!(step.page_index, 2);
+        Ok(())
     }
 
     #[test]
-    fn test_page_action_step_serializes_with_camel_case() {
+    fn test_page_action_step_serializes_with_camel_case() -> anyhow::Result<()> {
         let step = PageActionStep {
             page_index: 1,
             action: PageAction::Navigate(NavigateAction {
                 url: "https://example.com".into(),
             }),
         };
-        let json = serde_json::to_value(&step).unwrap();
+        let json = serde_json::to_value(&step)?;
         assert_eq!(json["pageIndex"], 1);
         assert_eq!(json["action"]["type"], "navigate");
         assert_eq!(json["action"]["url"], "https://example.com");
+        Ok(())
     }
 
     #[test]
-    fn test_navigate_action_roundtrip() {
+    fn test_navigate_action_roundtrip() -> anyhow::Result<()> {
         let action = NavigateAction {
             url: "https://github.com".into(),
         };
-        let json = serde_json::to_string(&action).unwrap();
-        let parsed: NavigateAction = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&action)?;
+        let parsed: NavigateAction = serde_json::from_str(&json)?;
         assert_eq!(parsed.url, action.url);
+        Ok(())
     }
 
     #[test]
@@ -168,49 +172,48 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_get_script_content_inline_code_returns_as_is() {
+    async fn test_get_script_content_inline_code_returns_as_is() -> anyhow::Result<()> {
         let root = PathBuf::from("/tmp");
-        let content = get_script_content("alert('hi');", &root).await.unwrap();
+        let content = get_script_content("alert('hi');", &root).await?;
         assert_eq!(content, "alert('hi');");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_get_script_content_from_file_reads_file() {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn test_get_script_content_from_file_reads_file() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let script_path = tmp.path().join("script.js");
-        std::fs::write(&script_path, "console.log('loaded');").unwrap();
+        std::fs::write(&script_path, "console.log('loaded');")?;
 
-        let content = get_script_content("script.js", tmp.path()).await.unwrap();
+        let content = get_script_content("script.js", tmp.path()).await?;
         assert_eq!(content, "console.log('loaded');");
+        Ok(())
     }
 
-    #[test]
-    fn test_get_script_content_relative_vs_absolute_resolve_same() {
+    #[tokio::test]
+    async fn test_get_script_content_relative_vs_absolute_resolve_same() -> anyhow::Result<()> {
         // Both relative and absolute paths should resolve to same file
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        let tmp = rt.block_on(async {
-            let d = tempfile::tempdir().unwrap();
-            let p = d.path().join("s.js");
-            std::fs::write(&p, "x").unwrap();
-            (d, p)
-        });
+        let tmp = tempfile::tempdir()?;
+        let script_path = tmp.path().join("s.js");
+        std::fs::write(&script_path, "x")?;
 
-        let abs_result = rt.block_on(async {
-            get_script_content(tmp.1.to_str().unwrap(), Path::new("/nonexistent")).await
-        });
-        let rel_result = rt.block_on(async { get_script_content("s.js", tmp.0.path()).await });
+        let script_str = script_path
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("script path should be valid UTF-8"))?;
+        let abs_content = get_script_content(script_str, Path::new("/nonexistent")).await?;
+        let rel_content = get_script_content("s.js", tmp.path()).await?;
 
-        let abs_content = abs_result.unwrap();
-        let rel_content = rel_result.unwrap();
         assert_eq!(abs_content, rel_content);
         assert_eq!(rel_content, "x");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_get_script_content_nonexistent_file_falls_back_to_inline() {
+    async fn test_get_script_content_nonexistent_file_falls_back_to_inline() -> anyhow::Result<()> {
         let root = PathBuf::from("/tmp");
         // Non-existent file path — should be treated as inline code
-        let content = get_script_content("/no/such/file.js", &root).await.unwrap();
+        let content = get_script_content("/no/such/file.js", &root).await?;
         assert_eq!(content, "/no/such/file.js");
+        Ok(())
     }
 }

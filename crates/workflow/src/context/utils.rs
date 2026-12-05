@@ -327,17 +327,17 @@ mod tests {
     // ----------------------------------------------------------------
 
     #[test]
-    fn nested_array_value_preserved() {
+    fn nested_array_value_preserved() -> anyhow::Result<()> {
         let inner = serde_json::json!([10, 20]);
         let data = serde_json::json!({});
         let result = set_nested_property(&data, &["arr"], inner.clone());
         assert_eq!(result, serde_json::json!({"arr": [10, 20]}));
         // Verify it's actually an array, not serialized
-        if let serde_json::Value::Array(ref v) = result["arr"] {
-            assert_eq!(v.len(), 2);
-        } else {
-            panic!("Expected array");
+        match &result["arr"] {
+            serde_json::Value::Array(v) => assert_eq!(v.len(), 2),
+            value => return Err(anyhow::anyhow!("Expected array, got {value:?}")),
         }
+        Ok(())
     }
 
     #[test]

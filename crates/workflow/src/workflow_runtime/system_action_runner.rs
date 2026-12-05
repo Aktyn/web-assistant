@@ -41,7 +41,7 @@ mod tests {
         }
     }
 
-    async fn make_runner() -> RunningWorkflow {
+    fn make_runner() -> RunningWorkflow {
         RunningWorkflow::new(
             WorkflowData {
                 name: "Test".to_string(),
@@ -56,7 +56,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_run_system_action_open_url_spawns_process() {
-        let runner = make_runner().await;
+        let runner = make_runner();
         let step = step::SystemActionStep {
             action: step::SystemAction::OpenUrl(OpenUrlAction {
                 url: "https://example.com".into(),
@@ -76,7 +76,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_run_system_action_notify_calls_notify_api() {
-        let runner = make_runner().await;
+        let runner = make_runner();
         let step = step::SystemActionStep {
             action: step::SystemAction::Notify(NotifyAction {
                 message: "test notification".into(),
@@ -88,17 +88,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_run_system_action_invalid_type_does_not_compile() {
+    async fn test_run_system_action_invalid_type_does_not_compile() -> anyhow::Result<()> {
         // This test exists to document that SystemAction enum only has Notify/OpenUrl variants.
         // Adding a new variant would require updating this match.
         let json = r#"{"action":{"type":"notify","message":"hello"}}"#;
-        let step: step::SystemActionStep = serde_json::from_str(json).unwrap();
+        let step: step::SystemActionStep = serde_json::from_str(json)?;
         assert!(matches!(step.action, step::SystemAction::Notify(_)));
+        Ok(())
     }
 
     #[tokio::test]
     async fn test_run_system_action_open_url_with_parsed_variable() {
-        let runner = make_runner().await;
+        let runner = make_runner();
         {
             let mut ctx = runner.context.lock().await;
             ctx.set_item(

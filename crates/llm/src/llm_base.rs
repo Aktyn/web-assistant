@@ -79,12 +79,13 @@ mod tests {
     }
 
     #[test]
-    fn test_chat_message_serde_roundtrip() {
+    fn test_chat_message_serde_roundtrip() -> Result<(), anyhow::Error> {
         let msg = ChatMessage::system("system prompt");
-        let json = serde_json::to_string(&msg).unwrap();
-        let restored: ChatMessage = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&msg)?;
+        let restored: ChatMessage = serde_json::from_str(&json)?;
         assert_eq!(restored.role, "system");
         assert_eq!(restored.content, "system prompt");
+        Ok(())
     }
 
     #[test]

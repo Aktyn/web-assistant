@@ -237,22 +237,20 @@ impl DownloadsWatchdog {
 mod tests {
     use super::*;
 
-    fn temp_download_dir() -> PathBuf {
-        tempfile::tempdir()
-            .expect("failed to create temp dir")
-            .path()
-            .join("downloads-test")
+    fn temp_download_dir() -> anyhow::Result<PathBuf> {
+        Ok(tempfile::tempdir()?.path().join("downloads-test"))
     }
 
     #[test]
-    fn test_new_watchdog_has_correct_download_dir() {
-        let dir = temp_download_dir();
+    fn test_new_watchdog_has_correct_download_dir() -> anyhow::Result<()> {
+        let dir = temp_download_dir()?;
         let wd = DownloadsWatchdog::new_test(&dir);
         assert_eq!(wd.download_dir_path(), &dir);
+        Ok(())
     }
 
     #[test]
-    fn test_download_item_state_serialization() {
+    fn test_download_item_state_serialization() -> anyhow::Result<()> {
         let item = DownloadItem {
             guid: "GUID-123".into(),
             url: "https://example.com/file.zip".into(),
@@ -262,38 +260,40 @@ mod tests {
             received_bytes: 1024,
             state: DownloadState::Completed,
         };
-        let json = serde_json::to_string(&item).unwrap();
+        let json = serde_json::to_string(&item)?;
         assert!(json.contains("\"GUID-123\""));
         assert!(json.contains("\"completed\""));
 
-        let restored: DownloadItem = serde_json::from_str(&json).unwrap();
+        let restored: DownloadItem = serde_json::from_str(&json)?;
         assert_eq!(restored.guid, "GUID-123");
         assert_eq!(restored.state, DownloadState::Completed);
+        Ok(())
     }
 
     #[test]
-    fn test_download_state_variant_values() {
+    fn test_download_state_variant_values() -> anyhow::Result<()> {
         assert_eq!(
-            serde_json::to_string(&DownloadState::InProgress).unwrap(),
+            serde_json::to_string(&DownloadState::InProgress)?,
             "\"in_progress\""
         );
         assert_eq!(
-            serde_json::to_string(&DownloadState::Completed).unwrap(),
+            serde_json::to_string(&DownloadState::Completed)?,
             "\"completed\""
         );
         assert_eq!(
-            serde_json::to_string(&DownloadState::Canceled).unwrap(),
+            serde_json::to_string(&DownloadState::Canceled)?,
             "\"canceled\""
         );
+        Ok(())
     }
 
     #[test]
-    fn test_get_completed_downloads_filters() {
-        let dir = temp_download_dir();
+    fn test_get_completed_downloads_filters() -> anyhow::Result<()> {
+        let dir = temp_download_dir()?;
         let wd = DownloadsWatchdog::new_test(dir);
 
         // Simulate inserting two downloads via internal map manipulation
-        let rt = tokio::runtime::Runtime::new().unwrap();
+        let rt = tokio::runtime::Runtime::new()?;
         let guard = rt.block_on(async { wd.downloads.lock().await });
         drop(guard);
 
@@ -325,9 +325,9 @@ mod tests {
             }
         });
 
-        let rt2 = tokio::runtime::Runtime::new().unwrap();
-        rt2.block_on(wd.handle_cdp_event(&will_begin)).unwrap();
-        rt2.block_on(wd.handle_cdp_event(&progress_done)).unwrap();
+        let rt2 = tokio::runtime::Runtime::new()?;
+        rt2.block_on(wd.handle_cdp_event(&will_begin))?;
+        rt2.block_on(wd.handle_cdp_event(&progress_done))?;
         // g2 is just in_progress — not inserted by an event but we simulate it below
 
         // Manually insert g2 to test filtering
@@ -340,7 +340,7 @@ mod tests {
                 guid: "g2".into(),
                 url: "https://example.com/b.zip".into(),
                 suggested_filename: "b.zip".into(),
-                filepath: Some(temp_download_dir().join("b.zip")),
+                filepath: Some(temp_download_dir()?.join("b.zip")),
                 total_bytes: 500,
                 received_bytes: 200,
                 state: DownloadState::InProgress,
@@ -349,135 +349,143 @@ mod tests {
         // We need interior mutability — use a separate insert approach
 
         // Instead: re-create with both items set up properly
-        let wd2 = DownloadsWatchdog::new_test(temp_download_dir());
-        let rt3 = tokio::runtime::Runtime::new().unwrap();
-        rt3.block_on(wd2.handle_cdp_event(&will_begin)).unwrap();
-        rt3.block_on(wd2.handle_cdp_event(&progress_done)).unwrap();
+        let wd2 = DownloadsWatchdog::new_test(temp_download_dir()?);
+        let rt3 = tokio::runtime::Runtime::new()?;
+        rt3.block_on(wd2.handle_cdp_event(&will_begin))?;
+        rt3.block_on(wd2.handle_cdp_event(&progress_done))?;
 
         // Only g1 should be completed
         let completed = rt3.block_on(wd2.get_completed_downloads());
         assert_eq!(completed.len(), 1);
         assert_eq!(completed[0].guid, "g1");
         assert_eq!(completed[0].state, DownloadState::Completed);
+        Ok(())
     }
 
     #[test]
-    fn test_unknown_method_returns_false() {
-        let dir = temp_download_dir();
+    fn test_unknown_method_returns_false() -> anyhow::Result<()> {
+        let dir = temp_download_dir()?;
         let wd = DownloadsWatchdog::new_test(dir);
         let event = serde_json::json!({"method": "Page.navigate"});
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        let handled = rt.block_on(wd.handle_cdp_event(&event)).unwrap();
+        let rt = tokio::runtime::Runtime::new()?;
+        let handled = rt.block_on(wd.handle_cdp_event(&event))?;
         assert!(!handled);
+        Ok(())
     }
 
     #[test]
-    fn test_missing_guid_falls_back_to_empty_string() {
-        let dir = temp_download_dir();
+    fn test_missing_guid_falls_back_to_empty_string() -> anyhow::Result<()> {
+        let dir = temp_download_dir()?;
         let wd = DownloadsWatchdog::new_test(dir);
         let event = serde_json::json!({
             "method": "Page.downloadWillBegin",
             "params": {}
         });
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        let handled = rt.block_on(wd.handle_cdp_event(&event)).unwrap();
+        let rt = tokio::runtime::Runtime::new()?;
+        let handled = rt.block_on(wd.handle_cdp_event(&event))?;
         assert!(handled);
         // Should still be inserted with empty guid
         let downloads = rt.block_on(wd.list_downloads());
         assert_eq!(downloads.len(), 1);
         assert_eq!(downloads[0].guid, "");
+        Ok(())
     }
 
     #[test]
-    fn test_progress_event_updates_bytes() {
-        let dir = temp_download_dir();
+    fn test_progress_event_updates_bytes() -> anyhow::Result<()> {
+        let dir = temp_download_dir()?;
         let wd = DownloadsWatchdog::new_test(dir);
-        let rt = tokio::runtime::Runtime::new().unwrap();
+        let rt = tokio::runtime::Runtime::new()?;
 
         // Start download
         let will_begin = serde_json::json!({
             "method": "Browser.downloadWillBegin",
             "params": {"guid": "g1", "url": "https://ex.com/f.zip", "suggestedFilename": "f.zip"}
         });
-        rt.block_on(wd.handle_cdp_event(&will_begin)).unwrap();
+        rt.block_on(wd.handle_cdp_event(&will_begin))?;
 
         // Progress update
         let progress = serde_json::json!({
             "method": "Browser.downloadProgress",
             "params": {"guid": "g1", "totalBytes": 1000, "receivedBytes": 500, "state": "in_progress"}
         });
-        rt.block_on(wd.handle_cdp_event(&progress)).unwrap();
+        rt.block_on(wd.handle_cdp_event(&progress))?;
 
         let items = rt.block_on(wd.list_downloads());
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].total_bytes, 1000);
         assert_eq!(items[0].received_bytes, 500);
+        Ok(())
     }
 
     #[test]
-    fn test_browser_download_events_also_handled() {
-        let dir = temp_download_dir();
+    fn test_browser_download_events_also_handled() -> anyhow::Result<()> {
+        let dir = temp_download_dir()?;
         let wd = DownloadsWatchdog::new_test(dir);
-        let rt = tokio::runtime::Runtime::new().unwrap();
+        let rt = tokio::runtime::Runtime::new()?;
 
         // Browser domain events should also work
         let will_begin = serde_json::json!({
             "method": "Browser.downloadWillBegin",
             "params": {"guid": "bg1", "url": "u", "suggestedFilename": "out.pdf"}
         });
-        let handled = rt.block_on(wd.handle_cdp_event(&will_begin)).unwrap();
+        let handled = rt.block_on(wd.handle_cdp_event(&will_begin))?;
         assert!(handled);
+        Ok(())
     }
 
     #[test]
-    fn test_completed_download_state_change() {
-        let dir = temp_download_dir();
+    fn test_completed_download_state_change() -> anyhow::Result<()> {
+        let dir = temp_download_dir()?;
         let wd = DownloadsWatchdog::new_test(dir);
-        let rt = tokio::runtime::Runtime::new().unwrap();
+        let rt = tokio::runtime::Runtime::new()?;
 
         let will_begin = serde_json::json!({
             "method": "Page.downloadWillBegin",
             "params": {"guid": "cg1", "url": "https://ex.com/a.exe", "suggestedFilename": "a.exe"}
         });
-        rt.block_on(wd.handle_cdp_event(&will_begin)).unwrap();
+        rt.block_on(wd.handle_cdp_event(&will_begin))?;
 
         let completed = serde_json::json!({
             "method": "Page.downloadProgress",
             "params": {"guid": "cg1", "totalBytes": 500, "receivedBytes": 500, "state": "completed"}
         });
-        rt.block_on(wd.handle_cdp_event(&completed)).unwrap();
+        rt.block_on(wd.handle_cdp_event(&completed))?;
 
         let completed_downloads = rt.block_on(wd.get_completed_downloads());
         assert_eq!(completed_downloads.len(), 1);
         assert_eq!(completed_downloads[0].state, DownloadState::Completed);
+        Ok(())
     }
 
     #[test]
-    fn test_canceled_download_state() {
-        let dir = temp_download_dir();
+    fn test_canceled_download_state() -> anyhow::Result<()> {
+        let dir = temp_download_dir()?;
         let wd = DownloadsWatchdog::new_test(dir);
-        let rt = tokio::runtime::Runtime::new().unwrap();
+        let rt = tokio::runtime::Runtime::new()?;
 
         let will_begin = serde_json::json!({
             "method": "Page.downloadWillBegin",
             "params": {"guid": "can1", "url": "u", "suggestedFilename": "x.zip"}
         });
-        rt.block_on(wd.handle_cdp_event(&will_begin)).unwrap();
+        rt.block_on(wd.handle_cdp_event(&will_begin))?;
 
         let canceled = serde_json::json!({
             "method": "Page.downloadProgress",
             "params": {"guid": "can1", "totalBytes": 100, "receivedBytes": 50, "state": "canceled"}
         });
-        rt.block_on(wd.handle_cdp_event(&canceled)).unwrap();
+        rt.block_on(wd.handle_cdp_event(&canceled))?;
 
         let items = rt.block_on(wd.list_downloads());
         assert_eq!(items[0].state, DownloadState::Canceled);
+        Ok(())
     }
 
     #[test]
-    fn test_download_dir_path_accessor() {
-        let dir = temp_download_dir();
+    fn test_download_dir_path_accessor() -> anyhow::Result<()> {
+        let dir = temp_download_dir()?;
         let wd = DownloadsWatchdog::new_test(&dir);
         assert_eq!(wd.download_dir_path(), &dir);
+        Ok(())
     }
 }

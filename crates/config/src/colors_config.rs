@@ -57,7 +57,7 @@ mod tests {
     }
 
     #[test]
-    fn test_hex_colors_config_serializes_with_camel_case_aliases() {
+    fn test_hex_colors_config_serializes_with_camel_case_aliases() -> Result<(), serde_json::Error> {
         let config = HexColorsConfig {
             background: Some("#000000".to_string()),
             foreground: Some("#ffffff".to_string()),
@@ -66,31 +66,34 @@ mod tests {
             success_foreground: Some("#00ff00".to_string()),
             ..Default::default()
         };
-        let json = serde_json::to_value(&config).unwrap();
+        let json = serde_json::to_value(&config)?;
         assert_eq!(json["background"], "#000000");
         assert_eq!(json["mutedForeground"], "#888888");
         assert_eq!(json["errorForeground"], "#ff0000");
         assert_eq!(json["successForeground"], "#00ff00");
+        Ok(())
     }
 
     #[test]
-    fn test_hex_colors_config_deserializes_with_camel_case_aliases() {
+    fn test_hex_colors_config_deserializes_with_camel_case_aliases() -> Result<(), serde_json::Error> {
         let json = "{\"background\": \"#000000\", \"mutedForeground\": \"#888888\", \"errorForeground\": \"#ff0000\", \"successForeground\": \"#00ff00\"}";
-        let config: HexColorsConfig = serde_json::from_str(json).unwrap();
+        let config: HexColorsConfig = serde_json::from_str(json)?;
         assert_eq!(config.background, Some("#000000".to_string()));
         assert_eq!(config.muted_foreground, Some("#888888".to_string()));
         assert_eq!(config.error_foreground, Some("#ff0000".to_string()));
         assert_eq!(config.success_foreground, Some("#00ff00".to_string()));
+        Ok(())
     }
 
     #[test]
-    fn test_hex_colors_config_deserializes_with_snake_case() {
+    fn test_hex_colors_config_deserializes_with_snake_case() -> Result<(), serde_json::Error> {
         // The struct uses serde(rename = ...) which changes the expected key.
         // Verify we can deserialize with proper camelCase keys.
         let json = "{\"background\": \"#000000\", \"mutedForeground\": \"#888888\"}";
-        let config: HexColorsConfig = serde_json::from_str(json).unwrap();
+        let config: HexColorsConfig = serde_json::from_str(json)?;
         assert_eq!(config.background, Some("#000000".to_string()));
         assert_eq!(config.muted_foreground, Some("#888888".to_string()));
+        Ok(())
     }
 
     #[test]
@@ -129,25 +132,27 @@ mod agent_config_tests {
     }
 
     #[test]
-    fn test_agent_config_serialization() {
+    fn test_agent_config_serialization() -> Result<(), serde_json::Error> {
         let config = AgentConfig {
             model: "gpt-4".into(),
             api_key: "key123".into(),
             base_url: "https://api.openai.com/v1".into(),
         };
-        let json = serde_json::to_string(&config).unwrap();
+        let json = serde_json::to_string(&config)?;
         assert!(json.contains("\"model\""));
         assert!(json.contains("\"apiKey\""));
         assert!(json.contains("\"baseUrl\""));
+        Ok(())
     }
 
     #[test]
-    fn test_agent_config_deserialization() {
+    fn test_agent_config_deserialization() -> Result<(), serde_json::Error> {
         let json = "{\"model\":\"claude\",\"apiKey\":\"sk-test\",\"baseUrl\":\"https://api.anthropic.com\"}";
-        let config: AgentConfig = serde_json::from_str(json).unwrap();
+        let config: AgentConfig = serde_json::from_str(json)?;
         assert_eq!(config.model, "claude");
         assert_eq!(config.api_key, "sk-test");
         assert_eq!(config.base_url, "https://api.anthropic.com");
+        Ok(())
     }
 
     #[test]

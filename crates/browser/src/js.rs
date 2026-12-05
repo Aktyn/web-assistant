@@ -235,11 +235,12 @@ mod tests {
     }
 
     #[test]
-    fn test_build_input_js_contains_escaped_text() {
-        let escaped = serde_json::to_string("hello world").unwrap();
+    fn test_build_input_js_contains_escaped_text() -> serde_json::Result<()> {
+        let escaped = serde_json::to_string("hello world")?;
         let script = build_input_js(3, &escaped);
         assert!(script.contains(&escaped));
         assert!(script.contains("dispatchEvent"));
+        Ok(())
     }
 
     #[test]

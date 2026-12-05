@@ -86,15 +86,16 @@ mod tests {
     }
 
     #[test]
-    fn test_empty_permissions_skips_cdp_call() {
+    fn test_empty_permissions_skips_cdp_call() -> anyhow::Result<()> {
         // When permissions list is empty, apply() should return Ok without sending any command
         let wd = PermissionsWatchdog {
             client: CdpClient::new_test_client(),
             permissions: Vec::new(),
         };
-        let rt = tokio::runtime::Runtime::new().unwrap();
+        let rt = tokio::runtime::Runtime::new()?;
         let result = rt.block_on(wd.apply());
         assert!(result.is_ok());
+        Ok(())
     }
 
     #[test]
