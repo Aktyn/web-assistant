@@ -148,32 +148,33 @@ mod tests {
     }
 
     #[test]
-    fn test_resolve_user_data_dir_with_explicit_path() {
-        let tmp = TempDir::new().unwrap();
-        let result = resolve_user_data_dir(None, Some(tmp.path())).unwrap();
+    fn test_resolve_user_data_dir_with_explicit_path() -> Result<()> {
+        let tmp = TempDir::new()?;
+        let result = resolve_user_data_dir(None, Some(tmp.path()))?;
         assert_eq!(result, tmp.path());
+        Ok(())
     }
 
     #[test]
     fn test_resolve_user_data_dir_fallback() {
-        // Returns Ok even when the default dir is missing/locked: it falls
-        // back to (or points at) a resolvable profile directory.
         let result = resolve_user_data_dir(None, None);
         assert!(result.is_ok());
     }
 
     #[test]
-    fn test_is_user_data_dir_locked_nonexistent() {
-        let tmp = TempDir::new().unwrap();
+    fn test_is_user_data_dir_locked_nonexistent() -> Result<()> {
+        let tmp = TempDir::new()?;
         assert!(!is_user_data_dir_locked(tmp.path()));
+        Ok(())
     }
 
     #[test]
     #[cfg(target_os = "linux")]
-    fn test_is_user_data_dir_locked_stale_on_linux() {
-        let tmp = TempDir::new().unwrap();
+    fn test_is_user_data_dir_locked_stale_on_linux() -> Result<()> {
+        let tmp = TempDir::new()?;
         // A lock file pointing at a surely-dead PID must not count as locked.
-        fs::write(tmp.path().join("parent.lock"), "deadhost-999999").unwrap();
+        fs::write(tmp.path().join("parent.lock"), "deadhost-999999")?;
         assert!(!is_user_data_dir_locked(tmp.path()));
+        Ok(())
     }
 }

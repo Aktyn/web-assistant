@@ -80,54 +80,59 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_condition_match_regex_deserialize() {
+    fn test_condition_match_regex_deserialize() -> anyhow::Result<()> {
         let json = r#"{"type":"match-regex","value":"hello","pattern":"hel.*"}"#;
-        let cond: Condition = serde_json::from_str(json).unwrap();
+        let cond: Condition = serde_json::from_str(json)?;
         match &cond {
             Condition::MatchRegex(mr) => {
                 assert_eq!(mr.value, WorkflowString::new("hello"));
                 assert_eq!(mr.pattern, "hel.*");
             }
-            _ => panic!("Expected MatchRegex"),
+            other => return Err(anyhow::anyhow!("Expected MatchRegex, got {other:?}")),
         }
+        Ok(())
     }
 
     #[test]
-    fn test_condition_truthy_deserialize() {
+    fn test_condition_truthy_deserialize() -> anyhow::Result<()> {
         let json = r#"{"type":"truthy","value":"some_value"}"#;
-        let cond: Condition = serde_json::from_str(json).unwrap();
+        let cond: Condition = serde_json::from_str(json)?;
         assert!(matches!(cond, Condition::Truthy(_)));
+        Ok(())
     }
 
     #[test]
-    fn test_condition_equal_deserialize() {
+    fn test_condition_equal_deserialize() -> anyhow::Result<()> {
         let json = r#"{"type":"equal","left":"a","right":"b"}"#;
-        let cond: Condition = serde_json::from_str(json).unwrap();
+        let cond: Condition = serde_json::from_str(json)?;
         match &cond {
             Condition::Equal(eq) => {
                 assert_eq!(eq.left, WorkflowString::new("a"));
                 assert_eq!(eq.right, WorkflowString::new("b"));
             }
-            _ => panic!("Expected Equal"),
+            other => return Err(anyhow::anyhow!("Expected Equal, got {other:?}")),
         }
+        Ok(())
     }
 
     #[test]
-    fn test_condition_has_element_deserialize() {
+    fn test_condition_has_element_deserialize() -> anyhow::Result<()> {
         let json = r##"{"type":"has-element","selector":"#submit"}"##;
-        let cond: Condition = serde_json::from_str(json).unwrap();
+        let cond: Condition = serde_json::from_str(json)?;
         assert!(matches!(cond, Condition::HasElement(_)));
+        Ok(())
     }
 
     #[test]
-    fn test_condition_serialization_roundtrip() {
+    fn test_condition_serialization_roundtrip() -> anyhow::Result<()> {
         let cond = Condition::MatchRegex(MatchRegexCondition {
             value: WorkflowString::new("test"),
             pattern: "^t".to_string(),
         });
-        let json = serde_json::to_string(&cond).unwrap();
-        let parsed: Condition = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&cond)?;
+        let parsed: Condition = serde_json::from_str(&json)?;
         assert!(matches!(parsed, Condition::MatchRegex(_)));
+        Ok(())
     }
 
     #[test]
@@ -147,30 +152,33 @@ mod tests {
     }
 
     #[test]
-    fn test_condition_step_deserialization_full() {
+    fn test_condition_step_deserialization_full() -> anyhow::Result<()> {
         let json = r#"{
             "condition": {"type":"truthy","value":"flag"},
             "then": [{"type":"agent","task":"done"}],
             "else": []
         }"#;
-        let step: ConditionStep = serde_json::from_str(json).unwrap();
+        let step: ConditionStep = serde_json::from_str(json)?;
         assert!(matches!(step.condition, Condition::Truthy(_)));
         assert_eq!(step.then.len(), 1);
         assert!(step.else_.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn test_condition_step_else_alias_deserialization() {
+    fn test_condition_step_else_alias_deserialization() -> anyhow::Result<()> {
         // "else" should deserialize into the else_ field
         let json = r#"{"condition":{"type":"truthy","value":"x"},"then":[],"else":[{"type":"abort","message":"fail"}]}"#;
-        let step: ConditionStep = serde_json::from_str(json).unwrap();
+        let step: ConditionStep = serde_json::from_str(json)?;
         assert_eq!(step.else_.len(), 1);
+        Ok(())
     }
 
     #[test]
-    fn test_condition_step_default_else_is_empty() {
+    fn test_condition_step_default_else_is_empty() -> anyhow::Result<()> {
         let json = r#"{"condition":{"type":"truthy","value":"x"},"then":[]}"#;
-        let step: ConditionStep = serde_json::from_str(json).unwrap();
+        let step: ConditionStep = serde_json::from_str(json)?;
         assert!(step.else_.is_empty());
+        Ok(())
     }
 }

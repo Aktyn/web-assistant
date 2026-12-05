@@ -46,46 +46,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_system_action_notify_deserialize() {
+    fn test_system_action_notify_deserialize() -> anyhow::Result<()> {
         let json = r#"{"type":"notify","message":"Hello world"}"#;
-        let action: SystemAction = serde_json::from_str(json).unwrap();
+        let action: SystemAction = serde_json::from_str(json)?;
         assert!(matches!(action, SystemAction::Notify(_)));
+        Ok(())
     }
 
     #[test]
-    fn test_system_action_open_url_deserialize() {
+    fn test_system_action_open_url_deserialize() -> anyhow::Result<()> {
         let json = r#"{"type":"open-url","url":"https://example.com"}"#;
-        let action: SystemAction = serde_json::from_str(json).unwrap();
+        let action: SystemAction = serde_json::from_str(json)?;
         assert!(matches!(action, SystemAction::OpenUrl(_)));
+        Ok(())
     }
 
     #[test]
-    fn test_system_action_open_url_alias_deserialize() {
+    fn test_system_action_open_url_alias_deserialize() -> anyhow::Result<()> {
         let json = r#"{"type":"open-url","url":"https://example.com"}"#;
-        let action: SystemAction = serde_json::from_str(json).unwrap();
+        let action: SystemAction = serde_json::from_str(json)?;
         assert!(matches!(action, SystemAction::OpenUrl(_)));
+        Ok(())
     }
 
     #[test]
-    fn test_system_action_serialization_roundtrip() {
+    fn test_system_action_serialization_roundtrip() -> anyhow::Result<()> {
         let action = SystemAction::Notify(NotifyAction {
             message: WorkflowString::new("Test notification"),
         });
-        let json = serde_json::to_string(&action).unwrap();
-        let parsed: SystemAction = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&action)?;
+        let parsed: SystemAction = serde_json::from_str(&json)?;
         match &parsed {
             SystemAction::Notify(n) => {
-                assert_eq!(n.message, WorkflowString::new("Test notification"))
+                assert_eq!(n.message, WorkflowString::new("Test notification"));
             }
-            _ => panic!("Expected Notify"),
+            SystemAction::OpenUrl(other) => {
+                return Err(anyhow::anyhow!("Expected Notify, got {other:?}"))
+            }
         }
+        Ok(())
     }
 
     #[test]
-    fn test_system_action_step_deserialization() {
+    fn test_system_action_step_deserialization() -> anyhow::Result<()> {
         let json = r#"{"action":{"type":"notify","message":"remind me"}}"#;
-        let step: SystemActionStep = serde_json::from_str(json).unwrap();
+        let step: SystemActionStep = serde_json::from_str(json)?;
         assert!(matches!(step.action, SystemAction::Notify(_)));
+        Ok(())
     }
 
     #[test]
@@ -96,23 +103,25 @@ mod tests {
     }
 
     #[test]
-    fn test_open_url_action_roundtrip() {
+    fn test_open_url_action_roundtrip() -> anyhow::Result<()> {
         let action = OpenUrlAction {
             url: WorkflowString::new("https://rust-lang.org"),
         };
-        let json = serde_json::to_string(&action).unwrap();
-        let parsed: OpenUrlAction = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&action)?;
+        let parsed: OpenUrlAction = serde_json::from_str(&json)?;
         assert_eq!(parsed.url, WorkflowString::new("https://rust-lang.org"));
+        Ok(())
     }
 
     #[test]
-    fn test_notify_action_roundtrip() {
+    fn test_notify_action_roundtrip() -> anyhow::Result<()> {
         let action = NotifyAction {
             message: WorkflowString::new("Click here!"),
         };
-        let json = serde_json::to_string(&action).unwrap();
-        let parsed: NotifyAction = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&action)?;
+        let parsed: NotifyAction = serde_json::from_str(&json)?;
         assert_eq!(parsed.message, WorkflowString::new("Click here!"));
+        Ok(())
     }
 
     #[test]

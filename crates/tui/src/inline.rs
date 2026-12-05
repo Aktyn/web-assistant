@@ -204,7 +204,7 @@ mod tests {
     }
 
     #[test]
-    fn test_print_struct_mismatched_lengths_errors() {
+    fn test_print_struct_mismatched_lengths_errors() -> anyhow::Result<()> {
         // This should return an error before even attempting terminal init
         let docs = StructDocs {
             description: "Mismatch",
@@ -214,7 +214,9 @@ mod tests {
         };
         let result = print_struct(&docs);
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("same length"));
+        let err = result.err().ok_or_else(|| anyhow::anyhow!("expected error"))?;
+        assert!(err.to_string().contains("same length"));
+        Ok(())
     }
 
     #[test]

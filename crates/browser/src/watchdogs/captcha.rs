@@ -321,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn test_handle_captcha_solver_started_event() {
+    fn test_handle_captcha_solver_started_event() -> anyhow::Result<()> {
         let wd = CaptchaWatchdog::new_test();
         let event = serde_json::json!({
             "method": "BrowserUse.captchaSolverStarted",
@@ -331,35 +331,38 @@ mod tests {
                 "targetId": "TAB-123"
             }
         });
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        let handled = rt.block_on(wd.handle_cdp_event(&event)).unwrap();
+        let rt = tokio::runtime::Runtime::new()?;
+        let handled = rt.block_on(wd.handle_cdp_event(&event))?;
         assert!(handled);
         assert!(wd.is_solving());
         assert!(wd.was_detected());
 
         // Verify info was stored correctly
         let info_opt = rt.block_on(async { wd.info.lock().await.clone() });
-        assert_eq!(info_opt.as_ref().unwrap().vendor, "cloudflare");
-        assert_eq!(
-            info_opt.as_ref().unwrap().url,
-            "https://example.com/captcha"
-        );
+        let info = info_opt
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("info should be set after solver started event"))?;
+        assert_eq!(info.vendor, "cloudflare");
+        assert_eq!(info.url, "https://example.com/captcha");
+        Ok(())
     }
 
     #[test]
-    fn test_handle_unknown_method_returns_false() {
+    fn test_handle_unknown_method_returns_false() -> anyhow::Result<()> {
         let wd = CaptchaWatchdog::new_test();
         let event = serde_json::json!({"method": "Page.loadEventFired"});
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        let handled = rt.block_on(wd.handle_cdp_event(&event)).unwrap();
+        let rt = tokio::runtime::Runtime::new()?;
+        let handled = rt.block_on(wd.handle_cdp_event(&event))?;
         assert!(!handled);
+        Ok(())
     }
 
     #[test]
-    fn test_info_starts_default_empty() {
+    fn test_info_starts_default_empty() -> anyhow::Result<()> {
         let wd = CaptchaWatchdog::new_test();
-        let info = wd.info.try_lock().unwrap();
-        assert!(info.is_none());
+        let guard = wd.info.try_lock()?;
+        assert!(guard.is_none());
+        Ok(())
     }
 
     #[test]
@@ -377,35 +380,37 @@ mod tests {
     }
 
     #[test]
-    fn test_captcha_info_serialization_roundtrip() {
+    fn test_captcha_info_serialization_roundtrip() -> serde_json::Result<()> {
         let info = CaptchaInfo {
             vendor: "cloudflare".into(),
             url: "https://example.com".into(),
             target_id: "abc-123".into(),
             started_at_epoch: 1_700_000_000.0,
         };
-        let json = serde_json::to_string(&info).unwrap();
+        let json = serde_json::to_string(&info)?;
         assert!(json.contains("\"cloudflare\""));
         assert!(json.contains("\"started_at_epoch\""));
-        let restored: CaptchaInfo = serde_json::from_str(&json).unwrap();
+        let restored: CaptchaInfo = serde_json::from_str(&json)?;
         assert_eq!(restored.vendor, "cloudflare");
         assert_eq!(restored.started_at_epoch, 1_700_000_000.0);
+        Ok(())
     }
 
     #[test]
-    fn test_captcha_result_type_deserialize_snake_case() {
-        let success: CaptchaResultType = serde_json::from_str("\"success\"").unwrap();
+    fn test_captcha_result_type_deserialize_snake_case() -> serde_json::Result<()> {
+        let success: CaptchaResultType = serde_json::from_str("\"success\"")?;
         assert_eq!(success, CaptchaResultType::Success);
 
-        let failed: CaptchaResultType = serde_json::from_str("\"failed\"").unwrap();
+        let failed: CaptchaResultType = serde_json::from_str("\"failed\"")?;
         assert_eq!(failed, CaptchaResultType::Failed);
 
-        let timeout: CaptchaResultType = serde_json::from_str("\"timeout\"").unwrap();
+        let timeout: CaptchaResultType = serde_json::from_str("\"timeout\"")?;
         assert_eq!(timeout, CaptchaResultType::Timeout);
+        Ok(())
     }
 
     #[test]
-    fn test_captcha_wait_result_all_fields() {
+    fn test_captcha_wait_result_all_fields() -> serde_json::Result<()> {
         let wr = CaptchaWaitResult {
             waited: true,
             vendor: "hCaptcha".into(),
@@ -413,14 +418,15 @@ mod tests {
             duration_ms: 5200,
             result: CaptchaResultType::Success,
         };
-        let json = serde_json::to_string(&wr).unwrap();
-        let roundtrip: CaptchaWaitResult = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&wr)?;
+        let roundtrip: CaptchaWaitResult = serde_json::from_str(&json)?;
         assert_eq!(roundtrip.duration_ms, 5200);
         assert!(roundtrip.waited);
+        Ok(())
     }
 
     #[test]
-    fn test_handle_captcha_solver_finished_sets_result() {
+    fn test_handle_captcha_solver_finished_sets_result() -> anyhow::Result<()> {
         let wd = CaptchaWatchdog::new_test();
         let event = serde_json::json!({
             "method": "BrowserUse.captchaSolverFinished",
@@ -431,8 +437,8 @@ mod tests {
                 "url": "https://protected.example.com"
             }
         });
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        let handled = rt.block_on(wd.handle_cdp_event(&event)).unwrap();
+        let rt = tokio::runtime::Runtime::new()?;
+        let handled = rt.block_on(wd.handle_cdp_event(&event))?;
         assert!(handled);
         assert!(!wd.is_solving());
         // Finished event clears solving flag but doesn't set detected
@@ -441,14 +447,15 @@ mod tests {
         // Check last result
         let last = rt.block_on(async { wd.last_result.lock().await.clone() });
         assert!(last.is_some());
-        let res = last.unwrap();
+        let res = last.ok_or_else(|| anyhow::anyhow!("last_result should be set"))?;
         assert_eq!(res.vendor, "recaptcha");
         assert_eq!(res.result, CaptchaResultType::Success);
         assert_eq!(res.duration_ms, 3000);
+        Ok(())
     }
 
     #[test]
-    fn test_handle_captcha_solver_finished_failed() {
+    fn test_handle_captcha_solver_finished_failed() -> anyhow::Result<()> {
         let wd = CaptchaWatchdog::new_test();
         let event = serde_json::json!({
             "method": "BrowserUse.captchaSolverFinished",
@@ -459,22 +466,25 @@ mod tests {
                 "url": "https://blocked.example.com"
             }
         });
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        rt.block_on(wd.handle_cdp_event(&event)).unwrap();
+        let rt = tokio::runtime::Runtime::new()?;
+        rt.block_on(wd.handle_cdp_event(&event))?;
         assert!(!wd.is_solving());
 
         let last = rt.block_on(async { wd.last_result.lock().await.clone() });
         assert!(last.is_some());
-        assert_eq!(last.unwrap().result, CaptchaResultType::Failed);
+        let res = last.ok_or_else(|| anyhow::anyhow!("last_result should be set"))?;
+        assert_eq!(res.result, CaptchaResultType::Failed);
+        Ok(())
     }
 
     #[test]
-    fn test_detect_on_page_missing_method_returns_false() {
+    fn test_detect_on_page_missing_method_returns_false() -> anyhow::Result<()> {
         let wd = CaptchaWatchdog::new_test();
         let event = serde_json::json!({"method": "Page.loadEventFired"});
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        let handled = rt.block_on(wd.handle_cdp_event(&event)).unwrap();
+        let rt = tokio::runtime::Runtime::new()?;
+        let handled = rt.block_on(wd.handle_cdp_event(&event))?;
         assert!(!handled);
+        Ok(())
     }
 
     #[test]

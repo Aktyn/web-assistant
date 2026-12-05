@@ -120,9 +120,11 @@ mod tests {
             "user",
             Box::new(BasicContextItem::new(serde_json::json!({"name": "Alice"}))),
         );
-        let item = ctx.get_item("user").expect("item should exist");
         let path: PropertyPath = vec!["name"];
-        assert_eq!(item.get_value(&path), Some(serde_json::json!("Alice")));
+        assert_eq!(
+            ctx.get_item("user").and_then(|item| item.get_value(&path)),
+            Some(serde_json::json!("Alice"))
+        );
     }
 
     #[test]
@@ -130,8 +132,10 @@ mod tests {
         let mut ctx = WorkflowContext::new();
         ctx.set_item("k", Box::new(BasicContextItem::new(serde_json::json!(1))));
         ctx.set_item("k", Box::new(BasicContextItem::new(serde_json::json!(2))));
-        let item = ctx.get_item("k").expect("item should exist");
-        assert_eq!(item.get_data(), &serde_json::json!(2));
+        assert_eq!(
+            ctx.get_item("k").map(WorkflowContextItem::get_data),
+            Some(&serde_json::json!(2))
+        );
     }
 
     #[test]
@@ -145,18 +149,17 @@ mod tests {
     }
 
     #[test]
-    fn test_workflow_context_update_item_value_success() {
+    fn test_workflow_context_update_item_value_success() -> anyhow::Result<()> {
         let mut ctx = WorkflowContext::new();
         ctx.set_item(
             "data",
             Box::new(BasicContextItem::new(serde_json::json!({"count": 0}))),
         );
         let path: PropertyPath = vec!["count"];
-        let result = ctx
-            .update_item_value("data", &path, &serde_json::json!(99))
-            .unwrap();
+        let result = ctx.update_item_value("data", &path, &serde_json::json!(99))?;
         let path2: PropertyPath = vec!["count"];
         assert_eq!(result.get_value(&path2), Some(serde_json::json!(99)));
+        Ok(())
     }
 
     #[test]
@@ -167,9 +170,9 @@ mod tests {
         assert!(result.is_err());
         assert!(
             result
-                .unwrap_err()
-                .to_string()
-                .contains("No context is set")
+                .err()
+                .map(|err| err.to_string())
+                .is_some_and(|message| message.contains("No context is set"))
         );
     }
 

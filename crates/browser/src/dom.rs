@@ -173,13 +173,14 @@ mod tests {
     }
 
     #[test]
-    fn test_build_input_js_uses_shared_fragments() {
-        let escaped = serde_json::to_string("hello").unwrap();
+    fn test_build_input_js_uses_shared_fragments() -> serde_json::Result<()> {
+        let escaped = serde_json::to_string("hello")?;
         let script = build_input_js(2, &escaped);
         assert!(script.contains("interactiveSelectors"));
         assert!(script.contains("isVisible"));
         assert!(script.contains("matched[2 - 1]"));
         assert!(script.contains(&escaped));
+        Ok(())
     }
 
     #[test]

@@ -162,11 +162,15 @@ mod tests {
     }
 
     #[test]
-    fn test_validate_url_returns_result() {
+    fn test_validate_url_returns_result() -> anyhow::Result<()> {
         let sec = SecurityWatchdog::new().block_domain("evil.com");
         assert!(sec.validate_url("https://good.com").is_ok());
-        let err = sec.validate_url("https://evil.com").unwrap_err();
+        let err = sec
+            .validate_url("https://evil.com")
+            .err()
+            .ok_or_else(|| anyhow::anyhow!("expected error for blocked domain"))?;
         assert!(err.to_string().contains("blocked by SecurityWatchdog"));
+        Ok(())
     }
 
     #[test]

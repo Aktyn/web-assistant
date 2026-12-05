@@ -28,13 +28,11 @@ impl context::WorkflowContextItem for FileContextItem {
         value: &serde_json::Value,
     ) -> Result<&serde_json::Value> {
         self.data = context::set_nested_property(&self.data, path, value.clone());
-
         if let Ok(mut arr) = self.array.lock()
             && self.index < arr.len()
         {
             arr[self.index] = self.data.clone();
             log::info!("Updating file: {}", self.file_path.display());
-
             let json_array_content = serde_json::to_string_pretty(&*arr)?;
             std::fs::write(&self.file_path, &json_array_content)
                 .context("Failed to write updated file")?;
@@ -124,26 +122,27 @@ mod tests {
     use tempfile::TempDir;
 
     #[tokio::test]
-    async fn test_get_file_iterator_items_valid_file() {
-        let tmp = TempDir::new().unwrap();
+    async fn test_get_file_iterator_items_valid_file() -> anyhow::Result<()> {
+        let tmp = TempDir::new()?;
         let wf_path = tmp.path().join("workflow.json");
-        std::fs::write(&wf_path, r#"{"name":"test","steps":[]}"#).unwrap();
+        std::fs::write(&wf_path, r#"{"name":"test","steps":[]}"#)?;
 
         let data_path = tmp.path().join("data.json");
-        std::fs::write(&data_path, r#"[{"name":"Alice"},{"name":"Bob"}]"#).unwrap();
+        std::fs::write(&data_path, r#"[{"name":"Alice"},{"name":"Bob"}]"#)?;
 
         let iterator = FileIterator {
-            source_file: data_path.clone().into(),
+            source_file: data_path,
         };
-        let items = get_file_iterator_items(&iterator, &wf_path).await.unwrap();
+        let items = get_file_iterator_items(&iterator, &wf_path).await?;
         assert_eq!(items.len(), 2);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_get_file_iterator_items_nonexistent_file() {
-        let tmp = TempDir::new().unwrap();
+    async fn test_get_file_iterator_items_nonexistent_file() -> anyhow::Result<()> {
+        let tmp = TempDir::new()?;
         let wf_path = tmp.path().join("workflow.json");
-        std::fs::write(&wf_path, r#"{}"#).unwrap();
+        std::fs::write(&wf_path, r"{}")?;
 
         let iterator = FileIterator {
             source_file: PathBuf::from("nonexistent.json"),
@@ -152,119 +151,127 @@ mod tests {
         assert!(result.is_err());
         assert!(
             result
-                .unwrap_err()
-                .to_string()
-                .contains("does not exist or is not a file")
+                .err()
+                .map(|error| error.to_string())
+                .is_some_and(|message| message.contains("does not exist or is not a file"))
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_get_file_iterator_items_non_array_json() {
-        let tmp = TempDir::new().unwrap();
+    async fn test_get_file_iterator_items_non_array_json() -> anyhow::Result<()> {
+        let tmp = TempDir::new()?;
         let wf_path = tmp.path().join("workflow.json");
-        std::fs::write(&wf_path, r#"{}"#).unwrap();
+        std::fs::write(&wf_path, r"{}")?;
 
         let data_path = tmp.path().join("data.json");
-        std::fs::write(&data_path, r#"{"key":"value"}"#).unwrap();
+        std::fs::write(&data_path, r#"{"key":"value"}"#)?;
 
         let iterator = FileIterator {
-            source_file: data_path.clone().into(),
+            source_file: data_path,
         };
         let result = get_file_iterator_items(&iterator, &wf_path).await;
         assert!(result.is_err());
         assert!(
             result
-                .unwrap_err()
-                .to_string()
-                .contains("must be a json/jsonc file containing an array")
+                .err()
+                .map(|error| error.to_string())
+                .is_some_and(|message| {
+                    message.contains("must be a json/jsonc file containing an array")
+                })
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_get_file_iterator_items_relative_path_resolves_correctly() {
-        let tmp = TempDir::new().unwrap();
+    async fn test_get_file_iterator_items_relative_path_resolves_correctly() -> anyhow::Result<()>
+    {
+        let tmp = TempDir::new()?;
         let wf_subdir = tmp.path().join("workflows");
-        std::fs::create_dir_all(&wf_subdir).unwrap();
+        std::fs::create_dir_all(&wf_subdir)?;
         let wf_path = wf_subdir.join("workflow.json");
-        std::fs::write(&wf_path, r#"{}"#).unwrap();
+        std::fs::write(&wf_path, r"{}")?;
 
         let data_path = wf_subdir.join("data.json");
-        std::fs::write(&data_path, r#"[1, 2, 3]"#).unwrap();
+        std::fs::write(&data_path, r"[1, 2, 3]")?;
 
         let iterator = FileIterator {
             source_file: PathBuf::from("data.json"),
         };
-        let items = get_file_iterator_items(&iterator, &wf_path).await.unwrap();
+        let items = get_file_iterator_items(&iterator, &wf_path).await?;
         assert_eq!(items.len(), 3);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_get_file_iterator_items_absolute_path() {
-        let tmp = TempDir::new().unwrap();
+    async fn test_get_file_iterator_items_absolute_path() -> anyhow::Result<()> {
+        let tmp = TempDir::new()?;
         let data_path = tmp.path().join("data.json");
-        std::fs::write(&data_path, r#"[{"x":1}]"#).unwrap();
+        std::fs::write(&data_path, r#"[{"x":1}]"#)?;
 
         let wf_path = tmp.path().join("workflow.json");
-        std::fs::write(&wf_path, r#"{}"#).unwrap();
+        std::fs::write(&wf_path, r"{}")?;
 
         let iterator = FileIterator {
-            source_file: data_path.clone().into(),
+            source_file: data_path,
         };
-        let items = get_file_iterator_items(&iterator, &wf_path).await.unwrap();
+        let items = get_file_iterator_items(&iterator, &wf_path).await?;
         assert_eq!(items.len(), 1);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_file_context_item_can_update_and_write_back() {
-        let tmp = TempDir::new().unwrap();
+    async fn test_file_context_item_can_update_and_write_back() -> anyhow::Result<()> {
+        let tmp = TempDir::new()?;
         let wf_path = tmp.path().join("workflow.json");
-        std::fs::write(&wf_path, r#"{}"#).unwrap();
+        std::fs::write(&wf_path, r"{}")?;
 
         let data_path = tmp.path().join("data.json");
-        std::fs::write(&data_path, r#"[{"count":0}]"#).unwrap();
+        std::fs::write(&data_path, r#"[{"count":0}]"#)?;
 
         let iterator = FileIterator {
-            source_file: data_path.clone().into(),
+            source_file: data_path.clone(),
         };
-        let mut items = get_file_iterator_items(&iterator, &wf_path).await.unwrap();
-        assert_eq!(items.len(), 1);
+        let mut items = get_file_iterator_items(&iterator, &wf_path).await?;
 
         // Update the item via context API
         let path: context::PropertyPath = vec!["count"];
-        let updated = items[0].update(&path, &serde_json::json!(42)).unwrap();
-        assert_eq!(updated["count"].as_u64().unwrap(), 42);
+        let updated = items[0].update(&path, &serde_json::json!(42))?;
+        assert_eq!(updated["count"].as_u64(), Some(42));
 
         // Verify file was written back
-        let content = std::fs::read_to_string(&data_path).unwrap();
+        let content = std::fs::read_to_string(&data_path)?;
         assert!(content.contains("42"));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_file_context_item_shared_array_visibility() {
-        let tmp = TempDir::new().unwrap();
+    async fn test_file_context_item_shared_array_visibility() -> anyhow::Result<()> {
+        let tmp = TempDir::new()?;
         let wf_path = tmp.path().join("workflow.json");
-        std::fs::write(&wf_path, r#"{}"#).unwrap();
+        std::fs::write(&wf_path, r"{}")?;
 
         let data_path = tmp.path().join("data.json");
-        std::fs::write(&data_path, r#"[{"val":"a"},{"val":"b"}]"#).unwrap();
+        std::fs::write(&data_path, r#"[{"val":"a"},{"val":"b"}]"#)?;
 
         let iterator = FileIterator {
-            source_file: data_path.clone().into(),
+            source_file: data_path.clone(),
         };
-        let mut items = get_file_iterator_items(&iterator, &wf_path).await.unwrap();
-        assert_eq!(items.len(), 2);
+        let mut items = get_file_iterator_items(&iterator, &wf_path).await?;
 
         // Mutate first item
         let path: context::PropertyPath = vec!["val"];
-        items[0]
-            .update(&path, &serde_json::json!("mutated"))
-            .unwrap();
+        items[0].update(&path, &serde_json::json!("mutated"))?;
 
         // Second item should see the file contents still reflect its own original value
         // (only item 0 was mutated)
         assert_eq!(
-            items[1].get_data().get("val").unwrap().as_str().unwrap(),
-            "b"
+            items[1]
+                .get_data()
+                .get("val")
+                .and_then(serde_json::Value::as_str),
+            Some("b")
         );
+        Ok(())
     }
 }

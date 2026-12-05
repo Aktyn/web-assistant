@@ -73,11 +73,13 @@ mod tests {
     use crate::workflow_runtime::RunningWorkflow;
     use config::Config;
 
+    use anyhow::Result;
+
     fn default_config() -> Config {
         Config::default()
     }
 
-    async fn make_runner_with_procedures(procedures: Vec<WorkflowProcedure>) -> RunningWorkflow {
+    fn make_runner_with_procedures(procedures: Vec<WorkflowProcedure>) -> RunningWorkflow {
         RunningWorkflow::new(
             WorkflowData {
                 name: "Test".to_string(),
@@ -91,8 +93,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_run_procedure_missing_returns_error() {
-        let runner = make_runner_with_procedures(vec![]).await;
+    async fn test_run_procedure_missing_returns_error() -> Result<()> {
+        let runner = make_runner_with_procedures(vec![]);
         let step = step::RunProcedureStep {
             procedure: "nonexistent".to_string(),
         };
@@ -102,16 +104,18 @@ mod tests {
             })
             .await;
         assert!(result.is_err());
-        let err = result.unwrap_err().to_string();
-        assert!(err.contains("Procedure not found"));
-        assert!(err.contains("nonexistent"));
+        let error_text = result.err().map(|error| error.to_string());
+        let err = error_text.as_deref();
+        assert!(err.is_some_and(|message| message.contains("Procedure not found")));
+        assert!(err.is_some_and(|message| message.contains("nonexistent")));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_run_procedure_empty_name_not_found() {
-        let runner = make_runner_with_procedures(vec![]).await;
+    async fn test_run_procedure_empty_name_not_found() -> Result<()> {
+        let runner = make_runner_with_procedures(vec![]);
         let step = step::RunProcedureStep {
-            procedure: "".to_string(),
+            procedure: String::new(),
         };
         let result = runner
             .run_procedure(&step, Path::new("/tmp/test.json"), &[], &mut |_| {
@@ -121,10 +125,11 @@ mod tests {
         assert!(result.is_err());
         assert!(
             result
-                .unwrap_err()
-                .to_string()
-                .contains("Procedure not found")
+                .err()
+                .map(|error| error.to_string())
+                .is_some_and(|message| message.contains("Procedure not found"))
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -133,7 +138,7 @@ mod tests {
             name: "my_proc".to_string(),
             steps: vec![],
         };
-        let runner = make_runner_with_procedures(vec![procedure]).await;
+        let runner = make_runner_with_procedures(vec![procedure]);
         let step = step::RunProcedureStep {
             procedure: "my_proc".to_string(),
         };
@@ -156,7 +161,7 @@ mod tests {
             name: "proc_b".to_string(),
             steps: vec![],
         };
-        let runner = make_runner_with_procedures(vec![proc_a, proc_b]).await;
+        let runner = make_runner_with_procedures(vec![proc_a, proc_b]);
 
         let step = step::RunProcedureStep {
             procedure: "proc_b".to_string(),

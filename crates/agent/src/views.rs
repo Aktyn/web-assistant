@@ -269,7 +269,7 @@ mod tests {
     }
 
     #[test]
-    fn test_action_serde_roundtrip() {
+    fn test_action_serde_roundtrip() -> serde_json::Result<()> {
         let actions = [
             Action::Navigate {
                 url: "https://example.com".into(),
@@ -292,10 +292,11 @@ mod tests {
         ];
 
         for action in &actions {
-            let json = serde_json::to_string(action).unwrap();
-            let restored: Action = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(action)?;
+            let restored: Action = serde_json::from_str(&json)?;
             assert_eq!(action, &restored);
         }
+        Ok(())
     }
 
     #[test]
@@ -338,13 +339,14 @@ mod tests {
     }
 
     #[test]
-    fn test_agent_output_serde_defaults() {
+    fn test_agent_output_serde_defaults() -> serde_json::Result<()> {
         // Missing fields should all default to empty values.
-        let output: AgentOutput = serde_json::from_str("{}").unwrap();
+        let output: AgentOutput = serde_json::from_str("{}")?;
         assert_eq!(output.thought, None);
         assert_eq!(output.memory, None);
         assert_eq!(output.next_goal, None);
         assert_eq!(output.action, [] as [Action; 0]);
+        Ok(())
     }
 
     #[test]
@@ -406,8 +408,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_agent_history_list_save_creates_parent_directories() {
-        let temp_dir = tempfile::tempdir().unwrap();
+    async fn test_agent_history_list_save_creates_parent_directories() -> Result<()> {
+        let temp_dir = tempfile::tempdir()?;
         let nested = temp_dir.path().join("a/b/history.json");
 
         let list = AgentHistoryList {
@@ -426,44 +428,47 @@ mod tests {
             }],
         };
 
-        list.save_to_file(&nested).await.unwrap();
+        list.save_to_file(&nested).await?;
         assert!(nested.exists());
 
-        let loaded = AgentHistoryList::load_from_file(&nested).await.unwrap();
+        let loaded = AgentHistoryList::load_from_file(&nested).await?;
         assert_eq!(loaded.len(), list.len());
         assert_eq!(loaded.is_done(), list.is_done());
         assert_eq!(loaded.is_successful(), list.is_successful());
         assert_eq!(loaded.final_result(), list.final_result());
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_agent_history_list_load_from_invalid_json_errors() {
-        let temp_file = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(temp_file.path(), "{not valid json").unwrap();
+    async fn test_agent_history_list_load_from_invalid_json_errors() -> Result<()> {
+        let temp_file = tempfile::NamedTempFile::new()?;
+        std::fs::write(temp_file.path(), "{not valid json")?;
         let result = AgentHistoryList::load_from_file(temp_file.path()).await;
         assert!(result.is_err());
+        Ok(())
     }
 
     #[test]
-    fn test_detected_variable_serde_roundtrip() {
+    fn test_detected_variable_serde_roundtrip() -> anyhow::Result<()> {
         let var = DetectedVariable {
             name: "email".into(),
             original_value: "user@example.com".into(),
             r#type: "string".into(),
             format: Some("email".into()),
         };
-        let json = serde_json::to_string(&var).unwrap();
-        let restored: DetectedVariable = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&var)?;
+        let restored: DetectedVariable = serde_json::from_str(&json)?;
         assert_eq!(var, restored);
 
         // Format is optional in deserialization.
         let no_format: DetectedVariable =
-            serde_json::from_str(r#"{"name":"n","original_value":"v","type":"string"}"#).unwrap();
+            serde_json::from_str(r#"{"name":"n","original_value":"v","type":"string"}"#)?;
         assert_eq!(no_format.format, None);
+        Ok(())
     }
 
     #[test]
-    fn test_agent_step_state_serde_roundtrip() {
+    fn test_agent_step_state_serde_roundtrip() -> anyhow::Result<()> {
         let state = AgentStepState {
             url: "https://example.com".into(),
             title: "Example".into(),
@@ -473,21 +478,30 @@ mod tests {
                 attributes: HashMap::from([("name".to_string(), "field".to_string())]),
             }]),
         };
-        let json = serde_json::to_string(&state).unwrap();
-        let restored: AgentStepState = serde_json::from_str(&json).unwrap();
-        assert_eq!(
-            restored.interacted_element.as_ref().unwrap()[0].attributes,
-            state.interacted_element.as_ref().unwrap()[0].attributes
-        );
+        let json = serde_json::to_string(&state)?;
+        let restored: AgentStepState = serde_json::from_str(&json)?;
+        let Some(restored_interacted) = &restored.interacted_element else {
+            return Err(anyhow::anyhow!(
+                "restored.interacted_element is None"
+            ));
+        };
+        let Some(state_interacted) = &state.interacted_element else {
+            return Err(anyhow::anyhow!(
+                "state.interacted_element is None"
+            ));
+        };
+        assert_eq!(restored_interacted[0].attributes, state_interacted[0].attributes);
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_save_to_file_with_bare_filename() {
+    async fn test_save_to_file_with_bare_filename() -> Result<()> {
         // A path without a parent directory component should still work.
         let history = AgentHistoryList::default();
         // Use a path in the current directory that has no parent dir.
         let filename = "web_assistant_test_history_no_parent.json";
-        history.save_to_file(filename).await.unwrap();
+        history.save_to_file(filename).await?;
         let _ = tokio::fs::remove_file(PathBuf::from(filename)).await;
+        Ok(())
     }
 }

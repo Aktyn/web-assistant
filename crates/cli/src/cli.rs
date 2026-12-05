@@ -48,36 +48,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_cli_default_config_path() {
-        let cli = Cli::try_parse_from(["test"]).unwrap();
+    fn test_cli_default_config_path() -> anyhow::Result<()> {
+        let cli = Cli::try_parse_from(["test"])?;
         assert_eq!(
             cli.config_path.as_deref(),
             Some(PathBuf::from(config::DEFAULT_CONFIG_FILE).as_path())
         );
+        Ok(())
     }
 
     #[test]
-    fn test_cli_custom_config_path() {
-        let cli = Cli::try_parse_from(["test", "--config-path", "/custom/config.json"]).unwrap();
+    fn test_cli_custom_config_path() -> anyhow::Result<()> {
+        let cli = Cli::try_parse_from(["test", "--config-path", "/custom/config.json"])?;
         assert_eq!(
             cli.config_path.as_deref(),
             Some(PathBuf::from("/custom/config.json").as_path())
         );
+        Ok(())
     }
 
     #[test]
-    fn test_cli_short_option() {
-        let cli = Cli::try_parse_from(["test", "-c", "./my-config.json"]).unwrap();
+    fn test_cli_short_option() -> anyhow::Result<()> {
+        let cli = Cli::try_parse_from(["test", "-c", "./my-config.json"])?;
         assert_eq!(
             cli.config_path.as_deref(),
             Some(PathBuf::from("./my-config.json").as_path())
         );
+        Ok(())
     }
 
     #[test]
-    fn test_cli_init_config_command() {
-        let cli = Cli::try_parse_from(["test", "init-config", "--output-path", "/tmp/config.json"])
-            .unwrap();
+    fn test_cli_init_config_command() -> anyhow::Result<()> {
+        let cli =
+            Cli::try_parse_from(["test", "init-config", "--output-path", "/tmp/config.json"])?;
         match cli.command {
             Some(Commands::InitConfig { output_path }) => {
                 assert_eq!(
@@ -85,43 +88,54 @@ mod tests {
                     Some(PathBuf::from("/tmp/config.json").as_path())
                 );
             }
-            _ => panic!("Expected InitConfig command"),
+            _ => {
+                return Err(anyhow::anyhow!("Expected InitConfig command"));
+            }
         }
+        Ok(())
     }
 
     #[test]
-    fn test_cli_no_command() {
-        let cli = Cli::try_parse_from(["test"]).unwrap();
+    fn test_cli_no_command() -> anyhow::Result<()> {
+        let cli = Cli::try_parse_from(["test"])?;
         assert!(cli.command.is_none());
+        Ok(())
     }
 
     #[test]
-    fn test_cli_run_command() {
-        let cli = Cli::try_parse_from(["test", "run", "--workflow", "my-workflow"]).unwrap();
+    fn test_cli_run_command() -> anyhow::Result<()> {
+        let cli = Cli::try_parse_from(["test", "run", "--workflow", "my-workflow"])?;
         match cli.command {
             Some(Commands::Run { workflow }) => assert_eq!(workflow, "my-workflow"),
-            _ => panic!("Expected Run command"),
+            _ => {
+                return Err(anyhow::anyhow!("Expected Run command"));
+            }
         }
+        Ok(())
     }
 
     #[test]
-    fn test_cli_run_command_short() {
-        let cli = Cli::try_parse_from(["test", "run", "-w", "short-wf"]).unwrap();
+    fn test_cli_run_command_short() -> anyhow::Result<()> {
+        let cli = Cli::try_parse_from(["test", "run", "-w", "short-wf"])?;
         match cli.command {
             Some(Commands::Run { workflow }) => assert_eq!(workflow, "short-wf"),
-            _ => panic!("Expected Run command"),
+            _ => {
+                return Err(anyhow::anyhow!("Expected Run command"));
+            }
         }
+        Ok(())
     }
 
     #[test]
-    fn test_cli_explain_config_command() {
-        let cli = Cli::try_parse_from(["test", "explain-config"]).unwrap();
+    fn test_cli_explain_config_command() -> anyhow::Result<()> {
+        let cli = Cli::try_parse_from(["test", "explain-config"])?;
         assert!(matches!(cli.command, Some(Commands::ExplainConfig {})));
+        Ok(())
     }
 
     #[test]
-    fn test_cli_init_config_default_path() {
-        let cli = Cli::try_parse_from(["test", "init-config"]).unwrap();
+    fn test_cli_init_config_default_path() -> anyhow::Result<()> {
+        let cli = Cli::try_parse_from(["test", "init-config"])?;
         match cli.command {
             Some(Commands::InitConfig { output_path }) => {
                 assert_eq!(
@@ -129,7 +143,10 @@ mod tests {
                     Some(PathBuf::from(config::DEFAULT_CONFIG_FILE).as_path())
                 );
             }
-            _ => panic!("Expected InitConfig command"),
+            _ => {
+                return Err(anyhow::anyhow!("Expected InitConfig command"));
+            }
         }
+        Ok(())
     }
 }

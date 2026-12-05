@@ -390,7 +390,7 @@ mod tests {
 
         let vars = history.detect_variables();
         assert_eq!(vars.len(), 1);
-        let email_var = vars.get("email").unwrap();
+        let email_var = &vars["email"];
         assert_eq!(email_var.original_value, "user@example.com");
         assert_eq!(email_var.format.as_deref(), Some("email"));
     }
@@ -418,7 +418,7 @@ mod tests {
     }
 
     #[test]
-    fn test_variable_substitution() {
+    fn test_variable_substitution() -> anyhow::Result<()> {
         let action1 = Action::Input {
             index: 1,
             text: "old@example.com".into(),
@@ -474,17 +474,26 @@ mod tests {
         subs.insert("full_name".into(), "Jane Smith".into());
 
         let new_hist = substitute_variables_in_history(&history, &subs);
-        let first_act = &new_hist.items[0].model_output.as_ref().unwrap().action[0];
-        let second_act = &new_hist.items[1].model_output.as_ref().unwrap().action[0];
+        let first_act = &new_hist.items[0]
+            .model_output
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("expected model_output"))?
+            .action[0];
+        let second_act = &new_hist.items[1]
+            .model_output
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("expected model_output"))?
+            .action[0];
 
         match first_act {
             Action::Input { text, .. } => assert_eq!(text, "new@example.com"),
-            _ => panic!("Expected Input action"),
+            other => return Err(anyhow::anyhow!("Expected Input action, got {other:?}")),
         }
 
         match second_act {
             Action::Input { text, .. } => assert_eq!(text, "Jane Smith"),
-            _ => panic!("Expected Input action"),
+            other => return Err(anyhow::anyhow!("Expected Input action, got {other:?}")),
         }
+        Ok(())
     }
 }

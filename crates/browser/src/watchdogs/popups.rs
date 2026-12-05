@@ -147,12 +147,13 @@ mod tests {
     }
 
     #[test]
-    fn test_handle_non_dialog_event_returns_false() {
+    fn test_handle_non_dialog_event_returns_false() -> anyhow::Result<()> {
         let wd = PopupsWatchdog::new(CdpClient::new_test_client());
         let event = serde_json::json!({"method": "Page.navigate"});
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        let handled = rt.block_on(wd.handle_cdp_event(&event)).unwrap();
+        let rt = tokio::runtime::Runtime::new()?;
+        let handled = rt.block_on(wd.handle_cdp_event(&event))?;
         assert!(!handled);
+        Ok(())
     }
 
     #[test]
@@ -172,14 +173,15 @@ mod tests {
     }
 
     #[test]
-    fn test_setup_already_enabled_skips_cdp() {
+    fn test_setup_already_enabled_skips_cdp() -> anyhow::Result<()> {
         let wd = PopupsWatchdog::new(CdpClient::new_test_client());
         // Mark page as enabled internally
         wd.page_enabled.store(true, Ordering::SeqCst);
-        let rt = tokio::runtime::Runtime::new().unwrap();
+        let rt = tokio::runtime::Runtime::new()?;
         // setup should short-circuit when already enabled (no CDP call)
         let result = rt.block_on(wd.setup());
         assert!(result.is_ok());
+        Ok(())
     }
 
     #[test]
@@ -209,12 +211,13 @@ mod tests {
     }
 
     #[test]
-    fn test_handle_cdp_event_missing_method_returns_false() {
+    fn test_handle_cdp_event_missing_method_returns_false() -> anyhow::Result<()> {
         let wd = PopupsWatchdog::new(CdpClient::new_test_client());
         let event = serde_json::json!({"params": {"type": "alert", "message": "hi"}});
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        let handled = rt.block_on(wd.handle_cdp_event(&event)).unwrap();
+        let rt = tokio::runtime::Runtime::new()?;
+        let handled = rt.block_on(wd.handle_cdp_event(&event))?;
         assert!(!handled);
+        Ok(())
     }
 
     #[test]
@@ -229,16 +232,18 @@ mod tests {
     }
 
     #[test]
-    fn test_page_enabled_compare_exchange() {
+    fn test_page_enabled_compare_exchange() -> anyhow::Result<()> {
         let wd = PopupsWatchdog {
             client: CdpClient::new_test_client(),
             handled_count: Arc::new(AtomicUsize::new(0)),
             page_enabled: Arc::new(AtomicBool::new(false)),
         };
-        let prev = wd
+        let Ok(prev) = wd
             .page_enabled
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .unwrap();
+        else {
+            return Err(anyhow::anyhow!("compare_exchange unexpectedly failed"));
+        };
         assert!(!prev);
         assert!(wd.page_enabled.load(Ordering::SeqCst));
 
@@ -247,5 +252,6 @@ mod tests {
             wd.page_enabled
                 .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst);
         assert!(result.is_err());
+        Ok(())
     }
 }

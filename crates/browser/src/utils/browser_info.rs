@@ -205,14 +205,15 @@ mod tests {
     // These fast-path tests never reach the `--version` fallback because the
     // file-name heuristic resolves them first, so no process is spawned.
     #[test]
-    fn determine_browser_type_classifies_known_paths() {
+    fn determine_browser_type_classifies_known_paths() -> anyhow::Result<()> {
         assert_eq!(
-            determine_browser_type(Path::new("/usr/bin/google-chrome")).unwrap(),
+            determine_browser_type(Path::new("/usr/bin/google-chrome"))?,
             BrowserType::Chrome
         );
         assert_eq!(
-            determine_browser_type(Path::new("/usr/bin/firefox")).unwrap(),
+            determine_browser_type(Path::new("/usr/bin/firefox"))?,
             BrowserType::Firefox
         );
+        Ok(())
     }
 }

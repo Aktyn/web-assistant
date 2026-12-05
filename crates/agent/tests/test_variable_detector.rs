@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
 use agent::{
     Action, AgentHistoryItem, AgentHistoryList, AgentOutput, AgentStepState,
     InteractedElementMetadata, substitute_variables_in_history,
@@ -46,7 +44,7 @@ fn test_all_input_types_detection() {
             vars.contains_key(expected_name),
             "Expected variable {expected_name} for type {input_type}"
         );
-        let var = vars.get(expected_name).expect("variable should exist");
+        let var = &vars[expected_name];
         assert_eq!(var.original_value, val);
         assert_eq!(var.format.as_deref(), expected_fmt);
     }
@@ -150,12 +148,12 @@ fn test_duplicate_variable_naming() {
     assert_eq!(vars.len(), 2);
     assert!(vars.contains_key("first_name"));
     assert!(vars.contains_key("first_name_2"));
-    assert_eq!(vars.get("first_name").expect("first_name should exist").original_value, "Bob");
-    assert_eq!(vars.get("first_name_2").expect("first_name_2 should exist").original_value, "Charlie");
+    assert_eq!(vars["first_name"].original_value, "Bob");
+    assert_eq!(vars["first_name_2"].original_value, "Charlie");
 }
 
 #[test]
-fn test_substitute_variables_partial_and_nested() {
+fn test_substitute_variables_partial_and_nested() -> anyhow::Result<()> {
     let history = AgentHistoryList {
         items: vec![AgentHistoryItem {
             model_output: Some(AgentOutput {
@@ -183,16 +181,20 @@ fn test_substitute_variables_partial_and_nested() {
     subs.insert("email".into(), "newuser@domain.org".into());
 
     let modified = substitute_variables_in_history(&history, &subs);
-    let actions = &modified.items[0].model_output.as_ref().expect("model_output should exist").action;
+    let model_output = modified.items[0]
+        .model_output
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("model_output is missing"))?;
+    let actions = &model_output.action;
 
     match &actions[0] {
         Action::Input { text, .. } => assert_eq!(text, "newuser@domain.org"),
-        other => panic!("Expected Input, got {:?}", other),
+        other => return Err(anyhow::anyhow!("Expected Input, got {other:?}")),
     }
     // Date was not substituted
     match &actions[1] {
         Action::Input { text, .. } => assert_eq!(text, "1990-05-20"),
-        other => panic!("Expected Input, got {:?}", other),
+        other => return Err(anyhow::anyhow!("Expected Input, got {other:?}")),
     }
     // Nested json values were substituted
     match &actions[2] {
@@ -200,6 +202,7 @@ fn test_substitute_variables_partial_and_nested() {
             assert_eq!(val["query"], "newuser@domain.org");
             assert_eq!(val["nested"]["text"], "newuser@domain.org");
         }
-        other => panic!("Expected Custom, got {:?}", other),
+        other => return Err(anyhow::anyhow!("Expected Custom, got {other:?}")),
     }
+    Ok(())
 }

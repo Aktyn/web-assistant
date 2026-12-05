@@ -290,7 +290,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_origin_entry_serialization() {
+    fn test_origin_entry_serialization() -> anyhow::Result<()> {
         let entry = OriginEntry {
             origin: "https://example.com".into(),
             local_storage: Some(vec![
@@ -305,18 +305,19 @@ mod tests {
             ]),
             session_storage: None,
         };
-        let json = serde_json::to_string(&entry).unwrap();
+        let json = serde_json::to_string(&entry)?;
         assert!(json.contains("\"theme\""));
         assert!(json.contains("\"dark\""));
 
-        let restored: OriginEntry = serde_json::from_str(&json).unwrap();
+        let restored: OriginEntry = serde_json::from_str(&json)?;
         assert_eq!(restored.origin, "https://example.com");
-        assert_eq!(restored.local_storage.as_ref().unwrap().len(), 2);
+        assert_eq!(restored.local_storage.as_deref().map(<[StorageItem]>::len), Some(2));
         assert!(restored.session_storage.is_none());
+        Ok(())
     }
 
     #[test]
-    fn test_storage_state_roundtrip() {
+    fn test_storage_state_roundtrip() -> anyhow::Result<()> {
         let state = StorageState {
             cookies: vec![serde_json::json!({
                 "name": "session_id",
@@ -334,14 +335,15 @@ mod tests {
             }],
         };
 
-        let json = serde_json::to_string_pretty(&state).unwrap();
-        let restored: StorageState = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string_pretty(&state)?;
+        let restored: StorageState = serde_json::from_str(&json)?;
         assert_eq!(restored.cookies.len(), 1);
         assert_eq!(restored.origins.len(), 1);
-        assert_eq!(
-            restored.origins[0].local_storage.as_ref().unwrap()[0].name,
-            "token"
-        );
+        let Some(local) = &restored.origins[0].local_storage else {
+            return Err(anyhow::anyhow!("expected local_storage to be restored"));
+        };
+        assert_eq!(local[0].name, "token");
+        Ok(())
     }
 
     #[test]
@@ -390,29 +392,31 @@ mod tests {
     }
 
     #[test]
-    fn test_storage_item_serialization() {
+    fn test_storage_item_serialization() -> anyhow::Result<()> {
         let item = StorageItem {
             name: "myKey".into(),
             value: "myValue".into(),
         };
-        let json = serde_json::to_string(&item).unwrap();
+        let json = serde_json::to_string(&item)?;
         assert_eq!(json, "{\"name\":\"myKey\",\"value\":\"myValue\"}");
-        let restored: StorageItem = serde_json::from_str(&json).unwrap();
+        let restored: StorageItem = serde_json::from_str(&json)?;
         assert_eq!(restored, item);
+        Ok(())
     }
 
     #[test]
-    fn test_empty_origin_entry_deserialize() {
+    fn test_empty_origin_entry_deserialize() -> anyhow::Result<()> {
         // Origin entry without any storage items should deserialize cleanly
         let json = "{\"origin\":\"https://empty.example.com\"}";
-        let entry: OriginEntry = serde_json::from_str(json).unwrap();
+        let entry: OriginEntry = serde_json::from_str(json)?;
         assert_eq!(entry.origin, "https://empty.example.com");
         assert!(entry.local_storage.is_none());
         assert!(entry.session_storage.is_none());
+        Ok(())
     }
 
     #[test]
-    fn test_full_storage_state_format_matches_python_output() {
+    fn test_full_storage_state_format_matches_python_output() -> anyhow::Result<()> {
         // The JSON format must match BrowserUse's Python output for cross-language interoperability
         let py_style_json = r#"
         {
@@ -428,33 +432,37 @@ mod tests {
           ]
         }
         "#;
-        let state: StorageState = serde_json::from_str(py_style_json).unwrap();
+        let state: StorageState = serde_json::from_str(py_style_json)?;
         assert_eq!(state.cookies.len(), 1);
         assert_eq!(state.origins.len(), 1);
-        assert_eq!(
-            state.origins[0].local_storage.as_ref().unwrap()[0].name,
-            "key1"
-        );
-        assert_eq!(
-            state.origins[0].session_storage.as_ref().unwrap()[0].value,
-            "sval"
-        );
+        let Some(local) = &state.origins[0].local_storage else {
+            return Err(anyhow::anyhow!("expected local_storage in python-format json"));
+        };
+        let Some(session) = &state.origins[0].session_storage else {
+            return Err(anyhow::anyhow!("expected session_storage in python-format json"));
+        };
+        assert_eq!(local[0].name, "key1");
+        assert_eq!(session[0].value, "sval");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_load_storage_state_nonexistent_file_fails() {
+    async fn test_load_storage_state_nonexistent_file_fails() -> anyhow::Result<()> {
         let wd = StorageStateWatchdog::new_test();
         let result = wd
             .load_storage_state("/tmp/nonexistent_storage_state_xyz.json")
             .await;
-        assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("Failed to read"));
+        let err = result
+            .err()
+            .ok_or_else(|| anyhow::anyhow!("expected load_storage_state to fail"))?;
+        assert!(err.to_string().contains("Failed to read"));
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_save_and_load_storage_state_roundtrip() {
+    async fn test_save_and_load_storage_state_roundtrip() -> anyhow::Result<()> {
         let wd = StorageStateWatchdog::new_test();
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("state.json");
 
         // write a minimal valid state file manually
@@ -462,7 +470,7 @@ mod tests {
             "cookies": [],
             "origins": []
         }"#;
-        std::fs::write(&path, state_json).unwrap();
+        std::fs::write(&path, state_json)?;
 
         // load should succeed (CDP calls will fail silently via ? but the file read works)
         // Actually set_cookies will try CDP which fails with test client — so expect error there
@@ -470,6 +478,7 @@ mod tests {
         // load_storage_state calls set_cookies which uses the client; with test client it may error
         // We just verify the function reaches that far without panicking
         let _ = result;
+        Ok(())
     }
 
     #[test]
@@ -497,8 +506,8 @@ mod tests {
     #[test]
     fn test_storage_state_default_is_empty() {
         let state = StorageState::default();
-        assert!(state.cookies.is_empty());
-        assert!(state.origins.is_empty());
+        assert_eq!(state.cookies, [] as [serde_json::Value; 0]);
+        assert_eq!(state.origins, [] as [OriginEntry; 0]);
     }
 
     #[test]

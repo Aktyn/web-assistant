@@ -1440,7 +1440,7 @@ mod tests {
             .await?;
         app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE))
             .await?;
-        assert!(!app.status.is_empty());
+        assert_ne!(app.status, "");
         assert!(app.status.to_lowercase().contains("headless"));
 
         // Navigate to agent.apiKey
@@ -1449,7 +1449,7 @@ mod tests {
             .await?;
         app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE))
             .await?;
-        assert!(!app.status.is_empty());
+        assert_ne!(app.status, "");
         assert!(app.status.to_lowercase().contains("api"));
 
         // Navigate to tuiColors.accent
@@ -1458,7 +1458,7 @@ mod tests {
             .await?;
         app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE))
             .await?;
-        assert!(!app.status.is_empty());
+        assert_ne!(app.status, "");
         assert!(
             app.status.to_lowercase().contains("accent")
                 || app.status.to_lowercase().contains("color")

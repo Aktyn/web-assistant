@@ -184,12 +184,13 @@ mod tests {
     }
 
     #[test]
-    fn test_serialize_deserialize_roundtrip() {
+    fn test_serialize_deserialize_roundtrip() -> anyhow::Result<()> {
         let original = WorkflowString::new("{{ context.foo }}");
-        let json = serde_json::to_string(&original).unwrap();
+        let json = serde_json::to_string(&original)?;
         assert_eq!(json, "\"{{ context.foo }}\"");
-        let restored: WorkflowString = serde_json::from_str(&json).unwrap();
+        let restored: WorkflowString = serde_json::from_str(&json)?;
         assert_eq!(restored.raw_value, "{{ context.foo }}");
+        Ok(())
     }
 
     #[test]
@@ -206,16 +207,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_parse_context_missing_name_returns_empty() {
-        let runner = make_test_runner().await;
+    async fn test_parse_context_missing_name_returns_empty() -> anyhow::Result<()> {
+        let runner = make_test_runner();
         let s = WorkflowString::new("{{ context.missing_key.property }}");
-        let result = s.parse(&runner).await.unwrap();
+        let result = s.parse(&runner).await?;
         assert_eq!(result, "");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_parse_context_simple_value() {
-        let runner = make_test_runner().await;
+    async fn test_parse_context_simple_value() -> anyhow::Result<()> {
+        let runner = make_test_runner();
         {
             let mut ctx = runner.context.lock().await;
             ctx.set_item(
@@ -224,27 +226,29 @@ mod tests {
             );
         }
         let s = WorkflowString::new("{{ context.myctx.name }}");
-        let result = s.parse(&runner).await.unwrap();
+        let result = s.parse(&runner).await?;
         assert_eq!(result, "Alice");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_parse_invalid_root_segment_fails() {
-        let runner = make_test_runner().await;
+    async fn test_parse_invalid_root_segment_fails() -> anyhow::Result<()> {
+        let runner = make_test_runner();
         let s = WorkflowString::new("{{ unknown.root.value }}");
         let result = s.parse(&runner).await;
         assert!(result.is_err());
         assert!(
             result
-                .unwrap_err()
-                .to_string()
-                .contains("Invalid root segment")
+                .err()
+                .map(|error| error.to_string())
+                .is_some_and(|message| message.contains("Invalid root segment"))
         );
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_parse_mixed_literal_and_placeholder() {
-        let runner = make_test_runner().await;
+    async fn test_parse_mixed_literal_and_placeholder() -> anyhow::Result<()> {
+        let runner = make_test_runner();
         {
             let mut ctx = runner.context.lock().await;
             ctx.set_item(
@@ -253,30 +257,33 @@ mod tests {
             );
         }
         let s = WorkflowString::new("Hi {{ context.greeting }}!");
-        let result = s.parse(&runner).await.unwrap();
+        let result = s.parse(&runner).await?;
         assert_eq!(result, "Hi Hello!");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_parse_no_placeholders_returns_original() {
-        let runner = make_test_runner().await;
+    async fn test_parse_no_placeholders_returns_original() -> anyhow::Result<()> {
+        let runner = make_test_runner();
         let s = WorkflowString::new("just plain text");
-        let result = s.parse(&runner).await.unwrap();
+        let result = s.parse(&runner).await?;
         assert_eq!(result, "just plain text");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_parse_empty_inner_group_ignored() {
-        let runner = make_test_runner().await;
+    async fn test_parse_empty_inner_group_ignored() -> anyhow::Result<()> {
+        let runner = make_test_runner();
         // "{{ }}" has empty value inside — should be left as-is (not erroring)
         let s = WorkflowString::new("prefix {{ }} suffix");
-        let result = s.parse(&runner).await.unwrap();
+        let result = s.parse(&runner).await?;
         assert_eq!(result, "prefix  suffix");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_parse_bool_context_value() {
-        let runner = make_test_runner().await;
+    async fn test_parse_bool_context_value() -> anyhow::Result<()> {
+        let runner = make_test_runner();
         {
             let mut ctx = runner.context.lock().await;
             ctx.set_item(
@@ -285,13 +292,14 @@ mod tests {
             );
         }
         let s = WorkflowString::new("{{ context.flags.enabled }}");
-        let result = s.parse(&runner).await.unwrap();
+        let result = s.parse(&runner).await?;
         assert_eq!(result, "true");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_parse_array_context_value_serialized() {
-        let runner = make_test_runner().await;
+    async fn test_parse_array_context_value_serialized() -> anyhow::Result<()> {
+        let runner = make_test_runner();
         {
             let mut ctx = runner.context.lock().await;
             ctx.set_item(
@@ -300,13 +308,14 @@ mod tests {
             );
         }
         let s = WorkflowString::new("{{ context.items }}");
-        let result = s.parse(&runner).await.unwrap();
+        let result = s.parse(&runner).await?;
         assert_eq!(result, "[1,2,3]");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_parse_null_context_value_returns_empty() {
-        let runner = make_test_runner().await;
+    async fn test_parse_null_context_value_returns_empty() -> anyhow::Result<()> {
+        let runner = make_test_runner();
         {
             let mut ctx = runner.context.lock().await;
             ctx.set_item(
@@ -315,13 +324,14 @@ mod tests {
             );
         }
         let s = WorkflowString::new("{{ context.nothing }}");
-        let result = s.parse(&runner).await.unwrap();
+        let result = s.parse(&runner).await?;
         assert_eq!(result, "");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_parse_object_context_value_serialized() {
-        let runner = make_test_runner().await;
+    async fn test_parse_object_context_value_serialized() -> anyhow::Result<()> {
+        let runner = make_test_runner();
         {
             let mut ctx = runner.context.lock().await;
             ctx.set_item(
@@ -330,23 +340,25 @@ mod tests {
             );
         }
         let s = WorkflowString::new("{{ context.obj }}");
-        let result = s.parse(&runner).await.unwrap();
+        let result = s.parse(&runner).await?;
         assert_eq!(result, "{\"a\":1}");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn test_parse_missing_context_name_returns_empty() {
-        let runner = make_test_runner().await;
+    async fn test_parse_missing_context_name_returns_empty() -> anyhow::Result<()> {
+        let runner = make_test_runner();
         let s = WorkflowString::new("{{ context.nonexistent }}");
-        let result = s.parse(&runner).await.unwrap();
+        let result = s.parse(&runner).await?;
         assert_eq!(result, "");
+        Ok(())
     }
 
     fn default_config() -> Config {
         Config::default()
     }
 
-    async fn make_test_runner() -> RunningWorkflow {
+    fn make_test_runner() -> RunningWorkflow {
         RunningWorkflow::new(
             crate::workflow_data::WorkflowData {
                 name: "Test".to_string(),

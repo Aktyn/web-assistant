@@ -45,35 +45,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_agent_step_defaults_max_steps() {
+    fn test_agent_step_defaults_max_steps() -> anyhow::Result<()> {
         let json = r#"{"task":"do something"}"#;
-        let step: AgentStep = serde_json::from_str(json).unwrap();
+        let step: AgentStep = serde_json::from_str(json)?;
         assert_eq!(step.task, WorkflowString::new("do something"));
         assert_eq!(step.max_steps, 64);
         assert!(step.history_output.is_none());
+        Ok(())
     }
 
     #[test]
-    fn test_agent_step_explicit_max_steps_and_history_output() {
+    fn test_agent_step_explicit_max_steps_and_history_output() -> anyhow::Result<()> {
         let json = r#"{"task":"go","maxSteps":16,"historyOutput":"./out.json"}"#;
-        let step: AgentStep = serde_json::from_str(json).unwrap();
+        let step: AgentStep = serde_json::from_str(json)?;
         assert_eq!(step.task, WorkflowString::new("go"));
         assert_eq!(step.max_steps, 16);
         assert_eq!(step.history_output, Some(PathBuf::from("./out.json")));
+        Ok(())
     }
 
     #[test]
-    fn test_agent_step_serializes_with_camel_case() {
+    fn test_agent_step_serializes_with_camel_case() -> anyhow::Result<()> {
         let step = AgentStep {
             task: "task".into(),
             max_steps: 8,
             history_output: Some(PathBuf::from("./h.json")),
             prompt_mode: agent::PromptMode::Standard,
         };
-        let json = serde_json::to_value(&step).unwrap();
+        let json = serde_json::to_value(&step)?;
         assert_eq!(json["task"], "task");
         assert_eq!(json["maxSteps"], 8);
         assert_eq!(json["historyOutput"], "./h.json");
+        Ok(())
     }
 
     #[test]

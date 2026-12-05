@@ -291,15 +291,8 @@ fn draw_resize_warning(frame: &mut Frame<'_>) {
 
 #[cfg(test)]
 mod tests {
-    use crate::tree::{TreeRow, flatten_collapsed};
-
     use super::{common::truncate_to_width, draw_resize_warning, terminal_is_too_small};
     use ratatui::{Terminal, backend::TestBackend, layout::Rect};
-    use std::collections::HashSet;
-
-    fn flatten(value: &serde_json::Value) -> Vec<TreeRow> {
-        flatten_collapsed(value, &HashSet::new())
-    }
 
     #[test]
     fn terminal_size_warning_is_shown_below_minimum_dimensions() -> anyhow::Result<()> {
