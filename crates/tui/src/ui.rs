@@ -1,4 +1,5 @@
 mod common;
+mod config_screen;
 mod external_files;
 mod overlay;
 mod palette;
@@ -42,6 +43,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App) {
         Screen::Workflows => workflow_list::draw(frame, body_area, app),
         Screen::Files => external_files::draw(frame, body_area, app),
         Screen::Monitor => run_monitor::draw(frame, body_area, app),
+        Screen::Config => config_screen::draw(frame, body_area, app),
     }
 
     if let Some(dialog) = &app.dialog {
@@ -60,10 +62,11 @@ fn draw_header(frame: &mut Frame<'_>, area: Rect, app: &App) {
         Screen::Workflows => 0,
         Screen::Files => 1,
         Screen::Monitor => 2,
+        Screen::Config => 3,
     };
     let palette = ui::palette();
     frame.render_widget(
-        Tabs::new(["Workflows [w]", "Files [f]", "Monitor [m]"])
+        Tabs::new(["Workflows [w]", "Files [f]", "Monitor [m]", "Config [g]"])
             .select(selected_tab)
             .divider(" | ")
             .block(
@@ -145,6 +148,7 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &App) {
             push_hint(&mut first_line, "q", "quit", true);
         }
         Screen::Monitor => push_monitor_hints(&mut first_line, app),
+        Screen::Config => push_config_hints(&mut first_line, &mut second_line, app),
     }
 
     let palette = ui::palette();
@@ -170,6 +174,35 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, app: &App) {
         ),
         area,
     );
+}
+
+fn push_config_hints(
+    first_line: &mut Vec<Span<'static>>,
+    second_line: &mut Vec<Span<'static>>,
+    app: &App,
+) {
+    let has_rows = !app.config_rows().is_empty();
+    push_hint(first_line, "↑↓", "select", has_rows);
+    push_hint(first_line, "e", "edit", has_rows);
+    push_hint(first_line, "a", "enable section", has_rows);
+    push_hint(first_line, "d", "reset field", has_rows);
+    push_hint(
+        first_line,
+        "c",
+        "collapse",
+        app.can_toggle_config_collapse(),
+    );
+    push_hint(first_line, "q", "quit", true);
+    push_hint(second_line, "u", "undo", !app.config_undo.is_empty());
+    push_hint(second_line, "Ctrl+S", "save", true);
+    push_hint(second_line, "J", "raw JSONC", true);
+    push_hint(
+        second_line,
+        "i",
+        "initialize",
+        !app.config_exists && !app.config_is_dirty(),
+    );
+    push_hint(second_line, "R", "reset defaults", app.can_reset_config());
 }
 
 fn push_monitor_hints(hints: &mut Vec<Span<'static>>, app: &App) {

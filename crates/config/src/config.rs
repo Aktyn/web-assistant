@@ -113,7 +113,7 @@ pub async fn load_config(config_path: &Path) -> Result<Config> {
         run_loading_animation(&done_loading_thread);
     });
 
-    let config = Config::new(config_path).await?;
+    let config = Config::new(config_path).await;
 
     done_loading.store(true, Ordering::SeqCst);
     loading_thread_handle.join().ok();
@@ -121,7 +121,7 @@ pub async fn load_config(config_path: &Path) -> Result<Config> {
     stdout().write_all(b"\n").ok();
     stdout().flush().ok();
 
-    Ok(config)
+    config
 }
 
 fn run_loading_animation(done: &Arc<AtomicBool>) {

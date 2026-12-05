@@ -1,4 +1,4 @@
-use super::{App, ConfirmAction, Dialog, TextCommit, TextInputKind};
+use super::{App, ConfirmAction, Dialog, TemplateCommit, TextCommit, TextInputKind};
 use crate::{editor::TextArea, tree};
 use anyhow::{Context, Result, bail};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -33,10 +33,16 @@ impl App {
             self.screen = super::Screen::Monitor;
             return Ok(false);
         }
+        if key.code == KeyCode::Char('g') {
+            self.screen = super::Screen::Config;
+            self.set_status("Config editor. Changes are saved with Ctrl+S.");
+            return Ok(false);
+        }
         match self.screen {
             super::Screen::Workflows => self.handle_workflow_key(key).await?,
             super::Screen::Files => self.handle_files_key(key).await?,
             super::Screen::Monitor => self.handle_monitor_key(key).await?,
+            super::Screen::Config => self.handle_config_key(key).await?,
         }
         Ok(false)
     }
@@ -48,38 +54,12 @@ impl App {
         match dialog {
             Dialog::Text {
                 title,
-                mut editor,
+                editor,
                 commit,
                 input_kind,
             } => {
-                if key.code == KeyCode::Esc {
-                    self.set_status("Edit cancelled.");
-                    return Ok(());
-                }
-                let accept = (key.modifiers.contains(KeyModifiers::CONTROL)
-                    && matches!(key.code, KeyCode::Enter | KeyCode::Char('s')))
-                    || (input_kind == TextInputKind::Number
-                        && key.code == KeyCode::Enter
-                        && !key.modifiers.contains(KeyModifiers::CONTROL));
-                if accept {
-                    if let Err(error) = self.commit_text(commit.clone(), editor.value()).await {
-                        self.set_error(format!("{error:#}"));
-                        self.dialog = Some(Dialog::Text {
-                            title,
-                            editor,
-                            commit,
-                            input_kind,
-                        });
-                    }
-                    return Ok(());
-                }
-                edit_key(&mut editor, key, input_kind);
-                self.dialog = Some(Dialog::Text {
-                    title,
-                    editor,
-                    commit,
-                    input_kind,
-                });
+                self.handle_text_dialog(title, editor, commit, input_kind, key)
+                    .await?;
             }
             Dialog::ChooseTemplate {
                 templates,
@@ -93,7 +73,15 @@ impl App {
                 }
                 if key.code == KeyCode::Enter {
                     if let Some((_, value)) = templates.get(selected) {
-                        self.commit_template(commit, value.clone())?;
+                        match commit {
+                            TemplateCommit::SetConfigField(path) => {
+                                self.commit_config_template(
+                                    TemplateCommit::SetConfigField(path),
+                                    value.clone(),
+                                )?;
+                            }
+                            commit => self.commit_template(commit, value.clone())?,
+                        }
                     }
                     return Ok(());
                 }
@@ -124,6 +112,71 @@ impl App {
             },
         }
         Ok(())
+    }
+
+    async fn handle_text_dialog(
+        &mut self,
+        title: String,
+        mut editor: TextArea,
+        commit: TextCommit,
+        input_kind: TextInputKind,
+        key: KeyEvent,
+    ) -> Result<()> {
+        if key.code == KeyCode::Esc {
+            self.set_status("Edit cancelled.");
+            return Ok(());
+        }
+        let accept = (key.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(key.code, KeyCode::Enter | KeyCode::Char('s')))
+            || (input_kind == TextInputKind::Number
+                && key.code == KeyCode::Enter
+                && !key.modifiers.contains(KeyModifiers::CONTROL));
+        if accept {
+            if let Err(error) = self.commit_text(commit.clone(), editor.value()).await {
+                self.set_error(format!("{error:#}"));
+                self.dialog = Some(Dialog::Text {
+                    title,
+                    editor,
+                    commit,
+                    input_kind,
+                });
+            }
+            return Ok(());
+        }
+        if self.reset_config_editor(&mut editor, &commit, key)? {
+            self.dialog = Some(Dialog::Text {
+                title,
+                editor,
+                commit,
+                input_kind,
+            });
+            return Ok(());
+        }
+        edit_key(&mut editor, key, input_kind);
+        self.dialog = Some(Dialog::Text {
+            title,
+            editor,
+            commit,
+            input_kind,
+        });
+        Ok(())
+    }
+
+    fn reset_config_editor(
+        &mut self,
+        editor: &mut TextArea,
+        commit: &TextCommit,
+        key: KeyEvent,
+    ) -> Result<bool> {
+        if !key.modifiers.contains(KeyModifiers::CONTROL)
+            || key.code != KeyCode::Char('r')
+            || !matches!(commit, TextCommit::ConfigDocument)
+        {
+            return Ok(false);
+        }
+        *editor = TextArea::new(&serde_json::to_string_pretty(&config::Config::default())?);
+        self.set_status("Raw editor reset to default config. Save to persist it.");
+        Ok(true)
     }
 
     async fn apply_confirm(&mut self, action: ConfirmAction) -> Result<()> {
@@ -194,6 +247,7 @@ impl App {
                 self.refresh_file_preview().await?;
                 self.set_status("Closed file without saving.");
             }
+            ConfirmAction::ResetConfig => self.reset_config().await?,
         }
         Ok(())
     }

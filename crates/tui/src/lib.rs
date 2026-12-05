@@ -1,3 +1,5 @@
+mod common;
+mod config_data;
 mod data;
 mod editor;
 mod highlighter;

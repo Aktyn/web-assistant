@@ -27,8 +27,7 @@ async fn run_tui(config_path: Option<&PathBuf>) -> Result<()> {
     tui_logger::set_default_level(tui_logger::LevelFilter::Trace);
 
     if let Some(config_path) = config_path {
-        let config = config::load_config(config_path).await?;
-        tui::render_tui(config, config_path.clone()).await
+        tui::render_tui(config::load_config(config_path).await, config_path.clone()).await
     } else {
         anyhow::bail!("Config path is required")
     }
