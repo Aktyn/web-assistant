@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Build release binary
+        run: cargo build --release --bin web-assistant
+
+      - name: Create release archive
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          ARCHIVE_NAME="web-assistant-${VERSION}-x86_64-unknown-linux-gnu"
+          mkdir -p dist/${ARCHIVE_NAME}
+          cp target/release/web-assistant dist/${ARCHIVE_NAME}/
+          cp README.md dist/${ARCHIVE_NAME}/ 2>/dev/null || true
+          cp LICENSE dist/${ARCHIVE_NAME}/ 2>/dev/null || true
+          cd dist && tar -czf ${ARCHIVE_NAME}.tar.gz ${ARCHIVE_NAME}
+          echo "ARCHIVE_PATH=dist/${ARCHIVE_NAME}.tar.gz" >> $GITHUB_OUTPUT
+          echo "ARCHIVE_NAME=${ARCHIVE_NAME}.tar.gz" >> $GITHUB_OUTPUT
+        id: archive
+
+      - name: Generate changelog
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          git log --pretty=format:"- %s (%h)" $(git describe --tags --abbrev=0 HEAD^)..HEAD > CHANGELOG.md || echo "No previous tags found" > CHANGELOG.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Release ${{ github.ref_name }}
+          body_path: CHANGELOG.md
+          files: ${{ steps.archive.outputs.ARCHIVE_PATH }}
+          draft: false
+          prerelease: false
