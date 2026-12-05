@@ -29,8 +29,11 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev
+
       - name: Build release binary
-        run: cargo build --release --bin web-assistant
+        run: cargo build --release
 
       - name: Create release archive
         run: |
