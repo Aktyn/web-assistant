@@ -1,5 +1,9 @@
-use super::{App, ConfirmAction, Dialog, TemplateCommit, TextCommit, TextInputKind};
-use crate::{editor::TextArea, tree};
+use super::{
+    App,
+    dialog::{ConfirmAction, Dialog, TemplateCommit, TextCommit, TextInputKind},
+    editor,
+};
+use crate::tree;
 use anyhow::{Context, Result, bail};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::sync::atomic::Ordering;
@@ -117,7 +121,7 @@ impl App {
     async fn handle_text_dialog(
         &mut self,
         title: String,
-        mut editor: TextArea,
+        mut editor: editor::TextArea,
         commit: TextCommit,
         input_kind: TextInputKind,
         key: KeyEvent,
@@ -164,7 +168,7 @@ impl App {
 
     fn reset_config_editor(
         &mut self,
-        editor: &mut TextArea,
+        editor: &mut editor::TextArea,
         commit: &TextCommit,
         key: KeyEvent,
     ) -> Result<bool> {
@@ -174,7 +178,7 @@ impl App {
         {
             return Ok(false);
         }
-        *editor = TextArea::new(&serde_json::to_string_pretty(&config::Config::default())?);
+        *editor = editor::TextArea::new(&serde_json::to_string_pretty(&config::Config::default())?);
         self.set_status("Raw editor reset to default config. Save to persist it.");
         Ok(true)
     }
@@ -575,7 +579,7 @@ impl App {
     }
 }
 
-fn edit_key(editor: &mut TextArea, key: KeyEvent, input_kind: TextInputKind) -> bool {
+fn edit_key(editor: &mut editor::TextArea, key: KeyEvent, input_kind: TextInputKind) -> bool {
     match key.code {
         KeyCode::Char(character)
             if !key.modifiers.contains(KeyModifiers::CONTROL)

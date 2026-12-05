@@ -1,10 +1,12 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use agent::{
     Action, ActionResult, AgentHistoryItem, AgentHistoryList, AgentOutput, AgentStepState,
 };
 
 #[tokio::test]
 async fn test_history_file_roundtrip() {
-    let temp_file = tempfile::NamedTempFile::new().unwrap();
+    let temp_file = tempfile::NamedTempFile::new().expect("create temp file");
     let path = temp_file.path();
 
     let history = AgentHistoryList {
@@ -49,9 +51,9 @@ async fn test_history_file_roundtrip() {
     assert_eq!(history.is_successful(), Some(true));
     assert_eq!(history.final_result().as_deref(), Some("55.4k stars"));
 
-    history.save_to_file(path).await.unwrap();
+    history.save_to_file(path).await.expect("save history to file");
 
-    let loaded = AgentHistoryList::load_from_file(path).await.unwrap();
+    let loaded = AgentHistoryList::load_from_file(path).await.expect("load history from file");
     assert_eq!(loaded.len(), 2);
     assert!(loaded.is_done());
     assert_eq!(loaded.is_successful(), Some(true));

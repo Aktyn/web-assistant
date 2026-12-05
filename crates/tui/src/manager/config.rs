@@ -1,7 +1,10 @@
-use super::{App, ConfirmAction, Dialog, TemplateCommit, TextCommit, TextInputKind};
+use super::{
+    App,
+    dialog::{ConfirmAction, Dialog, TemplateCommit, TextCommit, TextInputKind},
+    editor,
+};
 use crate::{
     config_data,
-    editor::TextArea,
     tree::{self, TreeRow},
 };
 use anyhow::{Context, Result, bail};
@@ -257,7 +260,7 @@ impl App {
         };
         self.dialog = Some(Dialog::Text {
             title: "Raw config JSONC · Ctrl+R reset defaults".to_string(),
-            editor: TextArea::new(&content),
+            editor: editor::TextArea::new(&content),
             commit: TextCommit::ConfigDocument,
             input_kind: TextInputKind::Text,
         });
@@ -297,7 +300,7 @@ impl App {
         };
         self.dialog = Some(Dialog::Text {
             title: format!("Edit {}", row.label),
-            editor: TextArea::new(&current),
+            editor: editor::TextArea::new(&current),
             commit: TextCommit::ConfigField(row.path),
             input_kind: TextInputKind::Text,
         });
@@ -397,5 +400,621 @@ impl App {
             value,
             "Config field updated. Save to persist the config.",
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::manager::tests::test_app;
+    use std::{
+        collections::HashSet,
+        path::{Path, PathBuf},
+    };
+
+    fn path(parts: &[&str]) -> Vec<String> {
+        parts.iter().map(|part| (*part).to_string()).collect()
+    }
+
+    fn config_app() -> Result<App> {
+        let mut app = test_app();
+        let document = config_data::default_document()?;
+        app.config_document = document.clone();
+        app.config_baseline = document;
+        Ok(app)
+    }
+
+    /// Returns the formatted error of a result that is expected to fail.
+    fn error_text<T>(result: Result<T>) -> Result<String> {
+        match result {
+            Ok(_) => bail!("Expected the operation to fail"),
+            Err(error) => Ok(format!("{error:#}")),
+        }
+    }
+
+    fn select(app: &mut App, parts: &[&str]) -> Result<()> {
+        let target = path(parts);
+        app.config_selected = app
+            .config_rows()
+            .iter()
+            .position(|row| row.path == target)
+            .with_context(|| format!("Config row {parts:?} not found"))?;
+        Ok(())
+    }
+
+    fn field<'a>(app: &'a App, parts: &[&str]) -> Option<&'a Value> {
+        tree::get_at_path(&app.config_document, &path(parts))
+    }
+
+    // keep_config_selection_visible
+
+    #[test]
+    fn selection_above_the_viewport_scrolls_up_to_the_selection() {
+        let mut app = test_app();
+        app.config_visible_lines = 5;
+        app.config_scroll = 8;
+        app.config_selected = 3;
+        app.keep_config_selection_visible();
+        assert_eq!(app.config_scroll, 3);
+    }
+
+    #[test]
+    fn selection_below_the_viewport_scrolls_down_to_the_last_visible_row() {
+        let mut app = test_app();
+        app.config_visible_lines = 5;
+        app.config_scroll = 0;
+        app.config_selected = 9;
+        app.keep_config_selection_visible();
+        assert_eq!(app.config_scroll, 5);
+    }
+
+    #[test]
+    fn selection_inside_the_viewport_keeps_the_scroll_position() {
+        let mut app = test_app();
+        app.config_visible_lines = 5;
+        app.config_scroll = 2;
+        app.config_selected = 6;
+        app.keep_config_selection_visible();
+        assert_eq!(app.config_scroll, 2);
+    }
+
+    #[test]
+    fn zero_visible_lines_are_treated_as_one() {
+        let mut app = test_app();
+        app.config_visible_lines = 0;
+        app.config_scroll = 0;
+        app.config_selected = 4;
+        app.keep_config_selection_visible();
+        assert_eq!(app.config_scroll, 4);
+    }
+
+    // can_reset_config
+
+    #[test]
+    fn config_cannot_be_reset_when_missing_clean_and_valid() {
+        let mut app = test_app();
+        app.config_exists = false;
+        app.config_error = None;
+        assert!(!app.can_reset_config());
+    }
+
+    #[test]
+    fn config_can_be_reset_when_the_file_exists() {
+        let mut app = test_app();
+        app.config_exists = true;
+        assert!(app.can_reset_config());
+    }
+
+    #[test]
+    fn config_can_be_reset_when_it_has_unsaved_edits() -> Result<()> {
+        let mut app = config_app()?;
+        app.config_exists = false;
+        app.config_document["agent"]["model"] = Value::String("changed".to_string());
+        assert!(app.can_reset_config());
+        Ok(())
+    }
+
+    #[test]
+    fn config_can_be_reset_when_loading_reported_an_error() {
+        let mut app = test_app();
+        app.config_exists = false;
+        app.config_error = Some("broken".to_string());
+        assert!(app.can_reset_config());
+    }
+
+    // collapse
+
+    #[test]
+    fn non_empty_section_can_be_collapsed() -> Result<()> {
+        let mut app = config_app()?;
+        select(&mut app, &["browser"])?;
+        assert!(app.can_toggle_config_collapse());
+        Ok(())
+    }
+
+    #[test]
+    fn leaf_field_cannot_be_collapsed() -> Result<()> {
+        let mut app = config_app()?;
+        select(&mut app, &["workflowsDirectory"])?;
+        assert!(!app.can_toggle_config_collapse());
+        Ok(())
+    }
+
+    #[test]
+    fn empty_section_cannot_be_collapsed() -> Result<()> {
+        let mut app = config_app()?;
+        app.config_document["browser"] = serde_json::json!({});
+        select(&mut app, &["browser"])?;
+        assert!(!app.can_toggle_config_collapse());
+        Ok(())
+    }
+
+    #[test]
+    fn collapse_is_not_available_without_a_selected_row() {
+        let mut app = test_app();
+        app.config_document = serde_json::json!({});
+        assert!(!app.can_toggle_config_collapse());
+    }
+
+    #[test]
+    fn toggling_a_section_hides_and_restores_its_children() -> Result<()> {
+        let mut app = config_app()?;
+        let expanded_rows = app.config_rows().len();
+        select(&mut app, &["browser"])?;
+
+        app.toggle_config_collapse();
+        assert!(app.config_collapsed_paths.contains(&path(&["browser"])));
+        assert!(app.config_rows().len() < expanded_rows);
+        assert!(
+            !app.config_rows()
+                .iter()
+                .any(|row| row.path == path(&["browser", "headless"]))
+        );
+
+        app.toggle_config_collapse();
+        assert_eq!(app.config_collapsed_paths, HashSet::<Vec<String>>::new());
+        assert_eq!(app.config_rows().len(), expanded_rows);
+        Ok(())
+    }
+
+    #[test]
+    fn toggling_a_leaf_field_reports_status_and_changes_nothing() -> Result<()> {
+        let mut app = config_app()?;
+        select(&mut app, &["workflowsDirectory"])?;
+        app.toggle_config_collapse();
+        assert_eq!(app.config_collapsed_paths, HashSet::<Vec<String>>::new());
+        assert!(app.status.contains("non-empty config section"));
+        Ok(())
+    }
+
+    // undo
+
+    #[test]
+    fn remember_config_snapshots_the_current_document() -> Result<()> {
+        let mut app = config_app()?;
+        app.remember_config();
+        assert_eq!(app.config_undo.len(), 1);
+        assert_eq!(app.config_undo[0], app.config_document);
+        Ok(())
+    }
+
+    #[test]
+    fn remember_config_keeps_at_most_fifty_snapshots_dropping_the_oldest() -> Result<()> {
+        let mut app = config_app()?;
+        for index in 0..55 {
+            app.config_document["workflowsDirectory"] = Value::String(format!("dir-{index}"));
+            app.remember_config();
+        }
+        assert_eq!(app.config_undo.len(), 50);
+        assert_eq!(app.config_undo[0]["workflowsDirectory"], "dir-5");
+        assert_eq!(app.config_undo[49]["workflowsDirectory"], "dir-54");
+        Ok(())
+    }
+
+    #[test]
+    fn remember_config_does_not_evict_until_the_cap_is_exceeded() -> Result<()> {
+        let mut app = config_app()?;
+        for index in 0..50 {
+            app.config_document["workflowsDirectory"] = Value::String(format!("dir-{index}"));
+            app.remember_config();
+        }
+        assert_eq!(app.config_undo.len(), 50);
+        assert_eq!(app.config_undo[0]["workflowsDirectory"], "dir-0");
+        Ok(())
+    }
+
+    #[test]
+    fn undo_without_history_reports_nothing_to_undo() -> Result<()> {
+        let mut app = config_app()?;
+        let before = app.config_document.clone();
+        app.undo_config_edit();
+        assert_eq!(app.config_document, before);
+        assert_eq!(app.status, "Nothing to undo.");
+        Ok(())
+    }
+
+    #[test]
+    fn undo_restores_the_previous_document() -> Result<()> {
+        let mut app = config_app()?;
+        let original = app.config_document.clone();
+        app.commit_config_field(&path(&["agent", "model"]), "gpt")?;
+        assert_eq!(field(&app, &["agent", "model"]), Some(&Value::from("gpt")));
+
+        app.undo_config_edit();
+        assert_eq!(app.config_document, original);
+        assert_eq!(app.config_undo, Vec::<Value>::new());
+        assert_eq!(app.status, "Last config edit undone.");
+        Ok(())
+    }
+
+    #[test]
+    fn undo_clamps_selection_to_the_remaining_rows() -> Result<()> {
+        let mut app = config_app()?;
+        app.config_undo.push(serde_json::json!({"only": "row"}));
+        app.config_selected = 40;
+        app.undo_config_edit();
+        assert_eq!(app.config_selected, 0);
+        Ok(())
+    }
+
+    // add section
+
+    #[test]
+    fn adding_color_overrides_replaces_null_with_default_color_object() -> Result<()> {
+        let mut app = config_app()?;
+        app.config_document["tuiColors"] = Value::Null;
+        select(&mut app, &["tuiColors"])?;
+
+        app.add_config_section()?;
+
+        assert!(field(&app, &["tuiColors"]).is_some_and(Value::is_object));
+        assert_eq!(app.config_undo.len(), 1);
+        assert_eq!(app.status, "Color overrides enabled.");
+        Ok(())
+    }
+
+    #[test]
+    fn adding_a_section_is_rejected_for_fields_without_an_add_action() -> Result<()> {
+        let mut app = config_app()?;
+        let before = app.config_document.clone();
+        select(&mut app, &["browser"])?;
+
+        app.add_config_section()?;
+
+        assert_eq!(app.config_document, before);
+        assert_eq!(app.config_undo, Vec::<Value>::new());
+        assert!(app.status.contains("No add action"));
+        Ok(())
+    }
+
+    #[test]
+    fn adding_color_overrides_is_rejected_when_colors_already_exist() -> Result<()> {
+        let mut app = config_app()?;
+        let before = app.config_document.clone();
+        select(&mut app, &["tuiColors"])?;
+
+        app.add_config_section()?;
+
+        assert_eq!(app.config_document, before);
+        assert!(app.status.contains("No add action"));
+        Ok(())
+    }
+
+    // reset field
+
+    #[test]
+    fn resetting_a_field_restores_its_default_value() -> Result<()> {
+        let mut app = config_app()?;
+        app.config_document["workflowsDirectory"] = Value::String("./custom".to_string());
+        select(&mut app, &["workflowsDirectory"])?;
+
+        app.reset_config_field()?;
+
+        assert_eq!(
+            field(&app, &["workflowsDirectory"]),
+            Some(&Value::from("./workflows"))
+        );
+        assert_eq!(app.config_undo.len(), 1);
+        assert_eq!(app.status, "Field reset to its default value.");
+        Ok(())
+    }
+
+    #[test]
+    fn resetting_a_nested_field_restores_its_default_value() -> Result<()> {
+        let mut app = config_app()?;
+        app.config_document["browser"]["headless"] = Value::Bool(true);
+        select(&mut app, &["browser", "headless"])?;
+
+        app.reset_config_field()?;
+
+        assert_eq!(
+            field(&app, &["browser", "headless"]),
+            Some(&Value::Bool(false))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn resetting_the_color_section_disables_color_overrides() -> Result<()> {
+        let mut app = config_app()?;
+        select(&mut app, &["tuiColors"])?;
+
+        app.reset_config_field()?;
+
+        assert_eq!(field(&app, &["tuiColors"]), Some(&Value::Null));
+        Ok(())
+    }
+
+    #[test]
+    fn resetting_without_rows_is_a_no_op() -> Result<()> {
+        let mut app = test_app();
+        app.config_document = serde_json::json!({});
+        app.reset_config_field()?;
+        assert_eq!(app.config_undo, Vec::<Value>::new());
+        Ok(())
+    }
+
+    // commit field
+
+    #[test]
+    fn committing_text_updates_a_string_field() -> Result<()> {
+        let mut app = config_app()?;
+        app.commit_config_field(&path(&["agent", "model"]), "gpt-test")?;
+        assert_eq!(
+            field(&app, &["agent", "model"]),
+            Some(&Value::from("gpt-test"))
+        );
+        assert_eq!(app.config_undo.len(), 1);
+        assert!(app.status.contains("Config field updated"));
+        Ok(())
+    }
+
+    #[test]
+    fn committing_text_sets_an_optional_string_that_was_null() -> Result<()> {
+        let mut app = config_app()?;
+        app.commit_config_field(&path(&["browser", "cdpUrl"]), "http://localhost:9222")?;
+        assert_eq!(
+            field(&app, &["browser", "cdpUrl"]),
+            Some(&Value::from("http://localhost:9222"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn committing_empty_text_keeps_an_optional_string_null() -> Result<()> {
+        let mut app = config_app()?;
+        app.commit_config_field(&path(&["browser", "cdpUrl"]), "")?;
+        assert_eq!(field(&app, &["browser", "cdpUrl"]), Some(&Value::Null));
+        Ok(())
+    }
+
+    #[test]
+    fn committing_text_to_a_required_null_field_is_rejected() -> Result<()> {
+        let mut app = config_app()?;
+        app.config_document["agent"]["model"] = Value::Null;
+        let error = error_text(app.commit_config_field(&path(&["agent", "model"]), "gpt"))?;
+        assert!(error.contains("cannot be edited as text"));
+        assert_eq!(app.config_undo, Vec::<Value>::new());
+        Ok(())
+    }
+
+    #[test]
+    fn committing_text_to_a_boolean_field_is_rejected() -> Result<()> {
+        let mut app = config_app()?;
+        let error = error_text(app.commit_config_field(&path(&["browser", "headless"]), "true"))?;
+        assert!(error.contains("cannot be edited as text"));
+        Ok(())
+    }
+
+    #[test]
+    fn committing_text_to_a_missing_field_is_rejected() -> Result<()> {
+        let mut app = config_app()?;
+        let error = error_text(app.commit_config_field(&path(&["browser", "missing"]), "x"))?;
+        assert!(error.contains("no longer exists"));
+        Ok(())
+    }
+
+    #[test]
+    fn committing_unparsable_text_to_a_number_field_is_rejected() -> Result<()> {
+        let mut app = config_app()?;
+        app.config_document["agent"]["model"] = serde_json::json!(1);
+        let before = app.config_document.clone();
+
+        let error =
+            error_text(app.commit_config_field(&path(&["agent", "model"]), "not a number"))?;
+
+        assert!(error.contains("valid number"));
+        assert_eq!(app.config_document, before);
+        assert_eq!(app.config_undo, Vec::<Value>::new());
+        Ok(())
+    }
+
+    #[test]
+    fn committing_a_number_that_fails_config_validation_leaves_the_document_unchanged() -> Result<()>
+    {
+        // The config schema has no numeric fields, so a parsed number must be
+        // rejected by validation and must not be stored or recorded for undo.
+        let mut app = config_app()?;
+        app.config_document["agent"]["model"] = serde_json::json!(1);
+        let before = app.config_document.clone();
+
+        let error = error_text(app.commit_config_field(&path(&["agent", "model"]), "42"))?;
+
+        assert!(error.contains("invalid"));
+        assert_eq!(app.config_document, before);
+        assert_eq!(app.config_undo, Vec::<Value>::new());
+        Ok(())
+    }
+
+    // commit template
+
+    #[test]
+    fn committing_a_template_sets_the_config_field() -> Result<()> {
+        let mut app = config_app()?;
+        app.commit_config_template(
+            TemplateCommit::SetConfigField(path(&["browser", "headless"])),
+            Value::Bool(true),
+        )?;
+        assert_eq!(
+            field(&app, &["browser", "headless"]),
+            Some(&Value::Bool(true))
+        );
+        assert_eq!(app.config_undo.len(), 1);
+        assert!(app.status.contains("Config field updated"));
+        Ok(())
+    }
+
+    #[test]
+    fn committing_an_unsupported_template_commit_is_rejected() -> Result<()> {
+        let mut app = config_app()?;
+        let before = app.config_document.clone();
+        let error = error_text(
+            app.commit_config_template(TemplateCommit::SetField(path(&["agent"])), Value::Null),
+        )?;
+        assert!(error.contains("Unsupported config choice action"));
+        assert_eq!(app.config_document, before);
+        Ok(())
+    }
+
+    #[test]
+    fn committing_a_template_with_an_invalid_value_leaves_the_document_unchanged() -> Result<()> {
+        let mut app = config_app()?;
+        let before = app.config_document.clone();
+        let result = app.commit_config_template(
+            TemplateCommit::SetConfigField(path(&["browser", "headless"])),
+            Value::from("yes"),
+        );
+        assert!(result.is_err());
+        assert_eq!(app.config_document, before);
+        assert_eq!(app.config_undo, Vec::<Value>::new());
+        Ok(())
+    }
+
+    // edit field
+
+    #[test]
+    fn editing_a_boolean_field_opens_a_template_choice_preselecting_the_current_value() -> Result<()>
+    {
+        let mut app = config_app()?;
+        select(&mut app, &["browser", "headless"])?;
+
+        app.edit_config_field()?;
+        let Some(Dialog::ChooseTemplate {
+            templates,
+            selected,
+            commit,
+            ..
+        }) = &app.dialog
+        else {
+            anyhow::bail!("Expected a template choice dialog");
+        };
+        assert_eq!(templates.len(), 2);
+        assert_eq!(templates[0], ("True", Value::Bool(true)));
+        assert_eq!(templates[1], ("False", Value::Bool(false)));
+        // headless defaults to false, so "False" is preselected.
+        assert_eq!(*selected, 1);
+        assert!(matches!(
+            commit,
+            TemplateCommit::SetConfigField(target) if *target == path(&["browser", "headless"])
+        ));
+
+        app.config_document["browser"]["headless"] = Value::Bool(true);
+        app.edit_config_field()?;
+        let Some(Dialog::ChooseTemplate { selected, .. }) = &app.dialog else {
+            anyhow::bail!("Expected a template choice dialog");
+        };
+        assert_eq!(*selected, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn editing_a_string_field_opens_a_text_dialog_with_the_current_value() -> Result<()> {
+        let mut app = config_app()?;
+        app.config_document["agent"]["model"] = Value::from("gpt");
+        select(&mut app, &["agent", "model"])?;
+
+        app.edit_config_field()?;
+
+        let Some(Dialog::Text { editor, commit, .. }) = &app.dialog else {
+            anyhow::bail!("Expected a text dialog");
+        };
+        assert_eq!(editor.value(), "gpt");
+        assert!(matches!(
+            commit,
+            TextCommit::ConfigField(target) if *target == path(&["agent", "model"])
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn editing_an_optional_null_field_opens_an_empty_text_dialog() -> Result<()> {
+        let mut app = config_app()?;
+        select(&mut app, &["browser", "cdpUrl"])?;
+
+        app.edit_config_field()?;
+
+        let Some(Dialog::Text { editor, .. }) = &app.dialog else {
+            anyhow::bail!("Expected a text dialog");
+        };
+        assert_eq!(editor.value(), "");
+        Ok(())
+    }
+
+    #[test]
+    fn editing_a_section_only_reports_status() -> Result<()> {
+        let mut app = config_app()?;
+        select(&mut app, &["browser"])?;
+        app.edit_config_field()?;
+        assert!(app.dialog.is_none());
+        assert!(app.status.contains("child field"));
+        Ok(())
+    }
+
+    #[test]
+    fn editing_a_required_null_field_only_reports_status() -> Result<()> {
+        let mut app = config_app()?;
+        app.config_document["tuiColors"] = Value::Null;
+        select(&mut app, &["tuiColors"])?;
+        app.edit_config_field()?;
+        assert!(app.dialog.is_none());
+        assert!(app.status.contains("null"));
+        Ok(())
+    }
+
+    // workflows directory resolution
+
+    fn resolved_directory(config_path: &str, workflows_directory: &str) -> PathBuf {
+        let mut app = test_app();
+        app.config_path = PathBuf::from(config_path);
+        let mut parsed = config::Config {
+            workflows_directory: PathBuf::from(workflows_directory),
+            ..config::Config::default()
+        };
+        app.resolve_workflows_directory(&mut parsed);
+        parsed.workflows_directory
+    }
+
+    #[test]
+    fn relative_workflows_directory_is_resolved_against_the_config_directory() {
+        assert_eq!(
+            resolved_directory("/etc/app/config.jsonc", "./workflows"),
+            Path::new("/etc/app/workflows")
+        );
+    }
+
+    #[test]
+    fn absolute_workflows_directory_is_kept_as_is() {
+        assert_eq!(
+            resolved_directory("/etc/app/config.jsonc", "/srv/workflows"),
+            Path::new("/srv/workflows")
+        );
+    }
+
+    #[test]
+    fn relative_workflows_directory_with_a_bare_config_file_name_is_normalized() {
+        assert_eq!(
+            resolved_directory("config.jsonc", "./workflows"),
+            Path::new("workflows")
+        );
     }
 }

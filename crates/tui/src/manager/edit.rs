@@ -1,8 +1,13 @@
-use super::{App, Dialog, OpenFile, TemplateCommit, TextCommit, TextInputKind};
-use crate::{data, editor::TextArea, tree};
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::path::{Component, Path};
+
+use super::{
+    App,
+    dialog::{Dialog, TemplateCommit, TextCommit, TextInputKind},
+    editor,
+};
+use crate::{data, tree};
 
 impl App {
     pub(super) async fn open_selected_file(&mut self) -> Result<()> {
@@ -14,9 +19,9 @@ impl App {
             .await
             .with_context(|| format!("Cannot read {}", path.display()))?;
         self.file_preview = Some(content.clone());
-        self.open_file = Some(OpenFile {
+        self.open_file = Some(editor::OpenFile {
             path,
-            editor: TextArea::new(&content),
+            editor: editor::TextArea::new(&content),
             dirty: false,
             highlighted: None,
             highlighted_revision: 0,
@@ -71,7 +76,7 @@ impl App {
         let value: Value =
             serde_json::from_str(&content).context("Invalid JSON content - cannot format")?;
         let formatted = serde_json::to_string_pretty(&value).context("Failed to format JSON")?;
-        open_file.editor = TextArea::new(&formatted);
+        open_file.editor = editor::TextArea::new(&formatted);
         open_file.dirty = true;
         self.file_preview = Some(formatted);
         self.set_status("JSON formatted");
@@ -110,7 +115,7 @@ impl App {
         };
         self.dialog = Some(Dialog::Text {
             title: title.to_string(),
-            editor: TextArea::new(value),
+            editor: editor::TextArea::new(value),
             commit,
             input_kind,
         });

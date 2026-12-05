@@ -81,8 +81,8 @@ mod tests {
     #[test]
     fn test_chat_message_serde_roundtrip() {
         let msg = ChatMessage::system("system prompt");
-        let json = serde_json::to_string(&msg).unwrap();
-        let restored: ChatMessage = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&msg).expect("serialize ChatMessage");
+        let restored: ChatMessage = serde_json::from_str(&json).expect("deserialize ChatMessage");
         assert_eq!(restored.role, "system");
         assert_eq!(restored.content, "system prompt");
     }

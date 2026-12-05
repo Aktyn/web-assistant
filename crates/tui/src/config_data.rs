@@ -170,14 +170,27 @@ fn fill_missing_fields(document: &mut Value, defaults: &Value) {
 
 #[cfg(test)]
 mod tests {
-    use super::{default_document, field_description, load};
-    use crate::tree;
-    use serde_json::Value;
+    use crate::tree::{TreeRow, flatten_collapsed};
+
+    use super::{
+        default_document, document_with_defaults, expand_colors, field_description,
+        fill_missing_fields, is_optional_string, load, reset_optional_colors,
+    };
+    use serde_json::{Value, json};
+    use std::collections::HashSet;
+
+    fn path(parts: &[&str]) -> Vec<String> {
+        parts.iter().map(|part| (*part).to_string()).collect()
+    }
+
+    fn flatten(value: &serde_json::Value) -> Vec<TreeRow> {
+        flatten_collapsed(value, &HashSet::new())
+    }
 
     #[test]
     fn default_document_exposes_all_nested_config_fields_and_documentation() -> anyhow::Result<()> {
         let document = default_document()?;
-        let rows = tree::flatten(&document);
+        let rows = flatten(&document);
 
         for path in [
             ["workflowsDirectory"].as_slice(),
@@ -254,6 +267,128 @@ mod tests {
         assert!(!state.exists);
         assert!(state.error.is_none());
         assert_eq!(state.document["workflowsDirectory"], "./workflows");
+        Ok(())
+    }
+
+    #[test]
+    fn is_optional_string_accepts_optional_browser_fields() {
+        for field in ["executablePath", "userDataDir", "downloadsDir", "cdpUrl"] {
+            assert!(
+                is_optional_string(&path(&["browser", field])),
+                "browser.{field} should be an optional string"
+            );
+        }
+    }
+
+    #[test]
+    fn is_optional_string_accepts_every_color_field() {
+        for field in [
+            "background",
+            "accent",
+            "mutedForeground",
+            "successForeground",
+        ] {
+            assert!(
+                is_optional_string(&path(&["tuiColors", field])),
+                "tuiColors.{field} should be an optional string"
+            );
+        }
+    }
+
+    #[test]
+    fn is_optional_string_rejects_required_and_unknown_fields() {
+        assert!(!is_optional_string(&path(&["browser", "headless"])));
+        assert!(!is_optional_string(&path(&["browser", "unknown"])));
+        assert!(!is_optional_string(&path(&["tuiColors", "unknown"])));
+        assert!(!is_optional_string(&path(&["agent", "model"])));
+        assert!(!is_optional_string(&path(&["workflowsDirectory"])));
+        assert!(!is_optional_string(&path(&["browser"])));
+        assert!(!is_optional_string(&[]));
+    }
+
+    #[test]
+    fn reset_optional_colors_collapses_all_null_colors_to_null() {
+        let mut document = json!({"tuiColors": {"accent": null, "border": null}});
+        reset_optional_colors(&mut document);
+        assert_eq!(document["tuiColors"], Value::Null);
+    }
+
+    #[test]
+    fn reset_optional_colors_keeps_colors_with_a_value() {
+        let mut document = json!({"tuiColors": {"accent": "#abc", "border": null}});
+        reset_optional_colors(&mut document);
+        assert_eq!(document["tuiColors"]["accent"], "#abc");
+        assert!(document["tuiColors"]["border"].is_null());
+    }
+
+    #[test]
+    fn reset_optional_colors_ignores_documents_without_colors() {
+        let mut document = json!({"browser": {"headless": true}});
+        let expected = document.clone();
+        reset_optional_colors(&mut document);
+        assert_eq!(document, expected);
+    }
+
+    #[test]
+    fn expand_colors_replaces_null_colors_with_default_object() -> anyhow::Result<()> {
+        let mut document = json!({"tuiColors": null});
+        expand_colors(&mut document)?;
+        assert!(document["tuiColors"].is_object());
+        assert!(document["tuiColors"]["accent"].is_null());
+        assert!(document["tuiColors"]["successForeground"].is_null());
+        Ok(())
+    }
+
+    #[test]
+    fn expand_colors_fills_missing_color_keys_and_keeps_existing_ones() -> anyhow::Result<()> {
+        let mut document = json!({"tuiColors": {"accent": "#abc"}});
+        expand_colors(&mut document)?;
+        assert_eq!(document["tuiColors"]["accent"], "#abc");
+        assert!(document["tuiColors"]["background"].is_null());
+        Ok(())
+    }
+
+    #[test]
+    fn expand_colors_leaves_non_object_documents_untouched() -> anyhow::Result<()> {
+        let mut document = json!([1, 2]);
+        expand_colors(&mut document)?;
+        assert_eq!(document, json!([1, 2]));
+        Ok(())
+    }
+
+    #[test]
+    fn fill_missing_fields_inserts_missing_keys_recursively() {
+        let mut document = json!({"a": {"x": 1}});
+        fill_missing_fields(&mut document, &json!({"a": {"x": 0, "y": 2}, "b": 3}));
+        assert_eq!(document, json!({"a": {"x": 1, "y": 2}, "b": 3}));
+    }
+
+    #[test]
+    fn fill_missing_fields_completes_array_items_by_position_only() {
+        let mut document = json!({"items": [{"a": 1}, {"a": 2}, {"a": 3}]});
+        fill_missing_fields(&mut document, &json!({"items": [{"a": 0, "b": 9}]}));
+        assert_eq!(
+            document,
+            json!({"items": [{"a": 1, "b": 9}, {"a": 2}, {"a": 3}]})
+        );
+    }
+
+    #[test]
+    fn fill_missing_fields_does_not_override_values_of_different_types() {
+        let mut document = json!({"a": "text"});
+        fill_missing_fields(&mut document, &json!({"a": {"x": 1}}));
+        assert_eq!(document, json!({"a": "text"}));
+    }
+
+    #[test]
+    fn document_with_defaults_keeps_user_values_and_expands_null_colors() -> anyhow::Result<()> {
+        let document = document_with_defaults(json!({
+            "workflowsDirectory": "./custom",
+            "tuiColors": null
+        }))?;
+        assert_eq!(document["workflowsDirectory"], "./custom");
+        assert_eq!(document["browser"]["headless"], false);
+        assert!(document["tuiColors"].is_object());
         Ok(())
     }
 }

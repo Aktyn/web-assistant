@@ -1,7 +1,6 @@
 use ratatui::{Frame, layout::Rect, style::Color};
 
-use crate::editor::TextArea;
-use crate::ui;
+use crate::{manager::editor, ui};
 
 /// Ensures that popup background is not transparent
 pub(super) fn popup_background() -> Color {
@@ -16,7 +15,7 @@ pub(super) fn popup_background() -> Color {
 pub(super) fn place_cursor(
     frame: &mut Frame<'_>,
     area: Rect,
-    editor: &TextArea,
+    editor: &editor::TextArea,
     wrap_width: usize,
     gutter_width: usize,
     first_visible_row: usize,
@@ -28,9 +27,9 @@ pub(super) fn place_cursor(
     }
 }
 
-fn cursor_position(
+pub(super) fn cursor_position(
     area: Rect,
-    editor: &TextArea,
+    editor: &editor::TextArea,
     wrap_width: usize,
     gutter_width: usize,
     first_visible_row: usize,

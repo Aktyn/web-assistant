@@ -2,12 +2,12 @@ use ratatui::{
     Frame,
     layout::{Alignment, HorizontalAlignment, Rect},
     text::{Line, Span, Text},
-    widgets::{Block, Clear, Padding, Paragraph},
+    widgets::{Block, BorderType, Clear, Padding, Paragraph},
 };
 use serde_json::Value;
 
 use super::common;
-use crate::{editor::TextArea, manager::TextInputKind, ui};
+use crate::{manager::dialog::TextInputKind, manager::editor::TextArea, ui};
 
 fn centered(area: Rect, width: u16, height: u16) -> Rect {
     let width = width.min(area.width.saturating_sub(2)).max(1);
@@ -33,13 +33,14 @@ pub(super) fn draw_text_dialog(
     );
 
     let help = match input_kind {
-        crate::manager::TextInputKind::Text => "Enter newline · Ctrl+S accept · Esc cancel",
-        crate::manager::TextInputKind::Number => "Digits/sign/decimal · Enter accept · Esc cancel",
+        TextInputKind::Text => "Enter newline · Ctrl+S accept · Esc cancel",
+        TextInputKind::Number => "Digits/sign/decimal · Enter accept · Esc cancel",
     };
     let block = Block::bordered()
         .title(format!(" {title} · {help} "))
         .title_style(palette.style.bg(common::popup_background()))
         .border_style(palette.accent)
+        .border_type(BorderType::Rounded)
         .style(common::popup_background());
     let inner = block.inner(area);
     frame.render_widget(block, area);
@@ -99,6 +100,7 @@ pub(super) fn draw_select_dialog(
                     .title(format!(" {title} · Enter select · Esc cancel "))
                     .title_style(palette.style.bg(common::popup_background()))
                     .border_style(palette.accent)
+                    .border_type(BorderType::Rounded)
                     .style(common::popup_background()),
             ),
         area,
@@ -118,6 +120,7 @@ pub(super) fn draw_confirm_dialog(frame: &mut Frame<'_>, message: &str) {
                 .title_style(palette.style.bg(common::popup_background()))
                 .title_alignment(HorizontalAlignment::Center)
                 .border_style(palette.warning_foreground)
+                .border_type(BorderType::Rounded)
                 .padding(Padding::uniform(1))
                 .style(palette.style.bg(common::popup_background())),
         );

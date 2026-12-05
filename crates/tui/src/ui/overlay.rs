@@ -1,8 +1,9 @@
 mod common;
 mod dialog;
 
-use crate::manager::{Dialog, OpenFile};
+use crate::manager::{dialog::Dialog, editor};
 use crate::ui;
+use ratatui::widgets::BorderType;
 use ratatui::{
     Frame,
     widgets::{Block, Clear, Paragraph},
@@ -30,7 +31,7 @@ pub(super) fn draw_dialog(frame: &mut Frame<'_>, dialog: &Dialog) {
     }
 }
 
-pub(super) fn draw_file_editor(frame: &mut Frame<'_>, open_file: &mut OpenFile) {
+pub(super) fn draw_file_editor(frame: &mut Frame<'_>, open_file: &mut editor::OpenFile) {
     let area = frame.area().inner(ratatui::layout::Margin::new(1, 1));
     frame.render_widget(Clear, area);
     let palette = ui::palette();
@@ -59,6 +60,7 @@ pub(super) fn draw_file_editor(frame: &mut Frame<'_>, open_file: &mut OpenFile) 
         .title(title)
         .title_style(palette.style.bg(common::popup_background()))
         .border_style(palette.separator_style)
+        .border_type(BorderType::Rounded)
         .style(common::popup_background());
     let inner = block.inner(area);
     frame.render_widget(block, area);
@@ -107,7 +109,7 @@ pub(super) fn draw_file_editor(frame: &mut Frame<'_>, open_file: &mut OpenFile) 
     );
 }
 
-fn refresh_highlighted_cache(open_file: &mut OpenFile) {
+fn refresh_highlighted_cache(open_file: &mut editor::OpenFile) {
     if open_file.highlighted.is_some()
         && open_file.editor.revision() == open_file.highlighted_revision
     {
@@ -121,8 +123,12 @@ fn refresh_highlighted_cache(open_file: &mut OpenFile) {
 
 #[cfg(test)]
 mod tests {
-    use super::{cursor_position, draw_dialog, popup_background};
-    use crate::{editor::TextArea, manager::Dialog};
+    use super::common::{cursor_position, popup_background};
+    use super::draw_dialog;
+    use crate::manager::{
+        dialog::{ConfirmAction, Dialog},
+        editor::TextArea,
+    };
     use ratatui::{Terminal, backend::TestBackend, layout::Rect, widgets::Block};
 
     #[test]
@@ -145,7 +151,7 @@ mod tests {
                 frame,
                 &Dialog::Confirm {
                     message: "Delete?".to_string(),
-                    action: crate::manager::ConfirmAction::DiscardFile,
+                    action: ConfirmAction::DiscardFile,
                 },
             );
         })?;

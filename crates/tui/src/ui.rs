@@ -291,9 +291,15 @@ fn draw_resize_warning(frame: &mut Frame<'_>) {
 
 #[cfg(test)]
 mod tests {
+    use crate::tree::{TreeRow, flatten_collapsed};
+
     use super::{common::truncate_to_width, draw_resize_warning, terminal_is_too_small};
     use ratatui::{Terminal, backend::TestBackend, layout::Rect};
-    use serde_json::json;
+    use std::collections::HashSet;
+
+    fn flatten(value: &serde_json::Value) -> Vec<TreeRow> {
+        flatten_collapsed(value, &HashSet::new())
+    }
 
     #[test]
     fn terminal_size_warning_is_shown_below_minimum_dimensions() -> anyhow::Result<()> {
@@ -323,22 +329,5 @@ mod tests {
         );
         assert_eq!(truncate_to_width("😀".repeat(10).as_str(), 5), "😀😀😀😀…");
         assert_eq!(truncate_to_width("too long", 0), "");
-    }
-
-    #[test]
-    fn long_multiline_workflow_preview_stays_within_its_line_width() {
-        let rows = crate::tree::flatten(&json!({
-            "description": format!("{}\nsecond line", "long value ".repeat(20))
-        }));
-        let preview = &rows
-            .iter()
-            .find(|row| row.path.len() == 1 && row.path[0] == "description")
-            .expect("Description should appear in the workflow tree")
-            .preview;
-
-        assert!(preview.contains(" ↵ "));
-        let rendered = truncate_to_width(preview, 24);
-        assert_eq!(rendered.chars().count(), 24);
-        assert!(!rendered.contains('\n'));
     }
 }

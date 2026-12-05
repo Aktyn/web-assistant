@@ -1,6 +1,8 @@
 //! Integration tests for browser watchdog modules.
 //! These exercise the public types exported through `browser::watchdogs`.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 
 use browser::watchdogs::{
@@ -46,8 +48,8 @@ fn test_captcha_wait_result_roundtrip() {
         duration_ms: 3400,
         result: CaptchaResultType::Success,
     };
-    let json = serde_json::to_string(&wr).unwrap();
-    let decoded: CaptchaWaitResult = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&wr).expect("serialize CaptchaWaitResult");
+    let decoded: CaptchaWaitResult = serde_json::from_str(&json).expect("deserialize CaptchaWaitResult");
     assert_eq!(decoded.duration_ms, 3400);
     assert_eq!(decoded.vendor, "cloudflare");
     assert_eq!(decoded.result, CaptchaResultType::Success);
@@ -56,15 +58,15 @@ fn test_captcha_wait_result_roundtrip() {
 #[test]
 fn test_download_state_serde_snake_case() {
     assert_eq!(
-        serde_json::to_string(&DownloadState::InProgress).unwrap(),
+        serde_json::to_string(&DownloadState::InProgress).expect("serialize InProgress"),
         "\"in_progress\""
     );
     assert_eq!(
-        serde_json::to_string(&DownloadState::Completed).unwrap(),
+        serde_json::to_string(&DownloadState::Completed).expect("serialize Completed"),
         "\"completed\""
     );
     assert_eq!(
-        serde_json::to_string(&DownloadState::Canceled).unwrap(),
+        serde_json::to_string(&DownloadState::Canceled).expect("serialize Canceled"),
         "\"canceled\""
     );
 }
@@ -116,7 +118,7 @@ fn test_download_item_serialization() {
         received_bytes: 1024,
         state: DownloadState::Completed,
     };
-    let json = serde_json::to_string(&item).unwrap();
+    let json = serde_json::to_string(&item).expect("serialize DownloadItem");
     assert!(json.contains("\"g-1\""));
     assert!(json.contains("\"completed\""));
 }

@@ -1,5 +1,15 @@
 use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
+use std::path::PathBuf;
+
+#[derive(Debug)]
+pub(crate) struct OpenFile {
+    pub(crate) path: PathBuf,
+    pub(crate) editor: TextArea,
+    pub(crate) dirty: bool,
+    pub(crate) highlighted: Option<Vec<Line<'static>>>,
+    pub(crate) highlighted_revision: u64,
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct TextArea {
