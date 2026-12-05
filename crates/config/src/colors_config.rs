@@ -9,20 +9,31 @@ pub type HexString = String;
 pub struct HexColorsConfig {
     /// Overall terminal background
     pub background: Option<HexString>,
+
     /// Main text
     pub foreground: Option<HexString>,
+
     /// Borders and separators
     pub border: Option<HexString>,
+
     /// Secondary text
     #[serde(alias = "mutedForeground", rename = "mutedForeground")]
     pub muted_foreground: Option<HexString>,
+
     /// Used to accent main action elements like buttons, links, etc
     pub accent: Option<HexString>,
+
     /// Disabled widgets and text
     pub disabled: Option<HexString>,
+
     #[serde(alias = "errorForeground", rename = "errorForeground")]
     /// Error messages
     pub error_foreground: Option<HexString>,
+
+    #[serde(alias = "warningForeground", rename = "warningForeground")]
+    /// Warning messages
+    pub warning_foreground: Option<HexString>,
+
     #[serde(alias = "successForeground", rename = "successForeground")]
     /// Success messages
     pub success_foreground: Option<HexString>,

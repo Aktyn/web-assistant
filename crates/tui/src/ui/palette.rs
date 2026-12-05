@@ -40,6 +40,7 @@ pub struct TuiPalette {
     pub accent: Color,
     pub disabled: Color,
     pub error_foreground: Color,
+    pub warning_foreground: Color,
     pub success_foreground: Color,
 
     pub background_style: Style,
@@ -69,6 +70,8 @@ impl TuiPalette {
             disabled: parse_hex_string(config.disabled.as_ref()).unwrap_or(defaults.disabled),
             error_foreground: parse_hex_string(config.error_foreground.as_ref())
                 .unwrap_or(defaults.error_foreground),
+            warning_foreground: parse_hex_string(config.warning_foreground.as_ref())
+                .unwrap_or(defaults.warning_foreground),
             success_foreground: parse_hex_string(config.success_foreground.as_ref())
                 .unwrap_or(defaults.success_foreground),
 
@@ -94,6 +97,7 @@ impl Default for TuiPalette {
             accent: Color::Rgb(77, 182, 172),            // Teal 300
             disabled: Color::Rgb(158, 158, 158),         // Grey 500
             error_foreground: Color::Rgb(229, 115, 115), // Red 300
+            warning_foreground: Color::Rgb(255, 183, 77), // Orange 300
             success_foreground: Color::Rgb(129, 199, 132), // Green 300
 
             background_style: Style::new().bg(BACKGROUND),
@@ -230,6 +234,7 @@ mod tests {
             accent: Some("#0000ff".to_string()),
             disabled: Some("#aaaaaa".to_string()),
             error_foreground: Some("#bb0000".to_string()),
+            warning_foreground: Some("#ff8800".to_string()),
             success_foreground: Some("#00bb00".to_string()),
         };
         let palette = TuiPalette::from_config(&config);
@@ -308,6 +313,7 @@ mod tests {
             accent: Some("#0000ff".to_string()),
             disabled: Some("#aaaaaa".to_string()),
             error_foreground: Some("#bb0000".to_string()),
+            warning_foreground: Some("#ff8800".to_string()),
             success_foreground: Some("#00bb00".to_string()),
         };
         let palette = TuiPalette::from_config(&config);

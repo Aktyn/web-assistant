@@ -4,6 +4,8 @@
 AGENTS.md
 .env
 /workflows
-./agent_history.json
-./config.json*
+/agent_history.json
+/config.json*
 
+# Auto generated file during test run
+crates/cli/config.jsonc

@@ -5,12 +5,17 @@ mod iteration_runner;
 mod misc_runner;
 mod page_action_runner;
 mod procedure_runner;
+mod progress;
+mod step_runner;
 mod system_action_runner;
+
+pub use progress::{ProgressPathSegment, StepProgress, WorkflowUpdate};
 
 use anyhow::{Context as _, Result, bail};
 use scopeguard::defer;
 use std::mem;
 use std::ops::ControlFlow;
+#[cfg(test)]
 use std::path::Path;
 use tokio::sync::Mutex;
 
@@ -19,13 +24,6 @@ use crate::workflow::{Workflow, WorkflowState};
 use crate::workflow_data::{WorkflowData, step};
 use browser::Browser;
 use config::Config;
-
-/// Step progress update emitted while a workflow runs
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StepProgress {
-    StepStarted { index: usize },
-    StepCompleted { index: usize },
-}
 
 pub struct RunningWorkflow {
     pub data: WorkflowData,
@@ -45,8 +43,16 @@ impl std::fmt::Debug for RunningWorkflow {
 
 impl RunningWorkflow {
     pub(crate) fn new(data: WorkflowData, config: Box<Config>) -> Self {
+        Self::new_with_logging(data, config, false)
+    }
+
+    fn new_with_logging(data: WorkflowData, config: Box<Config>, silent: bool) -> Self {
         let browser = Mutex::new(Browser::new(&config.browser));
-        let logger = utils::logger::CliLogger::default();
+        let logger = if silent {
+            utils::logger::CliLogger::silent()
+        } else {
+            utils::logger::CliLogger::default()
+        };
 
         Self {
             data,
@@ -55,61 +61,6 @@ impl RunningWorkflow {
             logger: Mutex::new(logger),
             context: Mutex::new(super::context::WorkflowContext::new()),
         }
-    }
-
-    async fn run_steps(
-        &self,
-        steps: &[step::WorkflowStepType],
-        workflow_file_path: &Path,
-        on_step: &mut impl FnMut(StepProgress) -> ControlFlow<()>,
-    ) -> Result<()> {
-        for (index, step) in steps.iter().enumerate() {
-            if on_step(StepProgress::StepStarted { index }).is_break() {
-                return Ok(());
-            }
-            match step {
-                step::WorkflowStepType::PageAction(page_action_step) => {
-                    self.browser.lock().await.start().await?;
-                    self.run_page_action(page_action_step, workflow_file_path)
-                        .await?;
-                }
-                step::WorkflowStepType::Agent(agent_step) => {
-                    self.run_agent(agent_step, workflow_file_path).await?;
-                }
-                step::WorkflowStepType::SystemAction(system_action_step) => {
-                    self.run_system_action(system_action_step).await?;
-                }
-
-                step::WorkflowStepType::Condition(condition_step) => {
-                    self.check_condition(condition_step, workflow_file_path)
-                        .await?;
-                }
-                step::WorkflowStepType::ForEach(for_each_step) => {
-                    self.iterate_over_each(for_each_step, workflow_file_path)
-                        .await?;
-                }
-                step::WorkflowStepType::RunProcedure(run_procedure_step) => {
-                    self.run_procedure(run_procedure_step, workflow_file_path)
-                        .await?;
-                }
-
-                step::WorkflowStepType::UpdateContext(update_context_step) => {
-                    self.update_context(update_context_step).await?;
-                }
-
-                step::WorkflowStepType::Wait(wait_step) => {
-                    self.wait(wait_step).await?;
-                }
-                step::WorkflowStepType::Abort(abort_step) => {
-                    self.abort_workflow(abort_step).await?;
-                }
-            }
-            if on_step(StepProgress::StepCompleted { index }).is_break() {
-                return Ok(());
-            }
-        }
-
-        Ok(())
     }
 }
 
@@ -128,23 +79,32 @@ impl Workflow {
     /// # Errors
     /// This function returns an error if the workflow fails to run.
     pub async fn run(&mut self, config: Box<Config>) -> Result<()> {
-        self.run_with_progress(config, &mut |_| std::ops::ControlFlow::Continue(()))
+        self.run_with_updates_mode(config, &mut |_| std::ops::ControlFlow::Continue(()), false)
             .await
     }
 
-    /// Runs the workflow, reporting per-step progress through `on_step`.
-    /// A `ControlFlow::Break` from the callback stops execution at the next step
-    /// boundary and leaves the state as `Running`.
+    /// Runs a workflow without writing logger output to the terminal.
     ///
     /// # Errors
     /// This function returns an error if the workflow fails to run.
-    pub async fn run_with_progress(
+    pub async fn run_with_updates_quiet(
         &mut self,
         config: Box<Config>,
-        on_step: &mut impl FnMut(StepProgress) -> std::ops::ControlFlow<()>,
+        on_update: &mut impl FnMut(WorkflowUpdate) -> std::ops::ControlFlow<()>,
+    ) -> Result<()> {
+        self.run_with_updates_mode(config, on_update, true).await
+    }
+
+    async fn run_with_updates_mode(
+        &mut self,
+        config: Box<Config>,
+        on_update: &mut impl FnMut(WorkflowUpdate) -> std::ops::ControlFlow<()>,
+        quiet: bool,
     ) -> Result<()> {
         defer! {
-            utils::logger::CliLogger::default().reset();
+            if !quiet {
+                utils::logger::CliLogger::default().reset();
+            }
         }
 
         let get_running_state = |data: &mut WorkflowData| -> Result<WorkflowState> {
@@ -154,7 +114,11 @@ impl Workflow {
                 .context("Cannot run a draft workflow")?;
 
             Ok(WorkflowState::Running(
-                Box::new(RunningWorkflow::new(mem::take(data), config)),
+                Box::new(RunningWorkflow::new_with_logging(
+                    mem::take(data),
+                    config,
+                    quiet,
+                )),
                 workflow_file_path.clone(),
             ))
         };
@@ -185,31 +149,26 @@ impl Workflow {
                 .await?;
             }
 
-            let mut broke = false;
-            let mut tracking = |progress: StepProgress| {
-                let flow = on_step(progress);
-                if flow.is_break() {
-                    broke = true;
-                }
-                flow
-            };
+            let mut tracking = |update: WorkflowUpdate| on_update(update);
             let result = running_workflow
                 .run_steps(
                     &running_workflow.data.steps,
                     workflow_file_path,
+                    &[],
                     &mut tracking,
                 )
                 .await;
-            if broke && result.is_ok() {
+            if matches!(&result, Ok(ControlFlow::Break(()))) {
                 // Interrupted by the caller: leave the state as `Running`.
                 return Ok(());
             }
             match result {
-                Ok(()) => {
+                Ok(ControlFlow::Continue(())) => {
                     self.state = WorkflowState::SuccessfulRun(SuccessfullWorkflow {
                         data: mem::take(&mut running_workflow.data),
                     });
                 }
+                Ok(ControlFlow::Break(())) => {}
                 Err(error) => {
                     self.state = WorkflowState::FailedRun(FailedWorkflow {
                         data: mem::take(&mut running_workflow.data),
@@ -284,11 +243,202 @@ mod tests {
             Box::new(default_config()),
         );
         let result = runner
-            .run_steps(&Vec::new(), Path::new("/tmp/test.json"), &mut |_| {
+            .run_steps(&[], Path::new("/tmp/test.json"), &[], &mut |_| {
                 ControlFlow::Continue(())
             })
             .await;
         assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_nested_procedure_steps_emit_progress_updates() {
+        let runner = RunningWorkflow::new(
+            WorkflowData {
+                name: "Nested progress".to_string(),
+                description: None,
+                procedures: vec![crate::workflow_data::WorkflowProcedure {
+                    name: "inner".to_string(),
+                    steps: vec![step::WorkflowStepType::Wait(step::WaitStep { duration: 0 })],
+                }],
+                steps: vec![],
+                network_connection_timeout_sec: 0,
+            },
+            Box::new(default_config()),
+        );
+        let steps = vec![step::WorkflowStepType::RunProcedure(
+            step::RunProcedureStep {
+                procedure: "inner".to_string(),
+            },
+        )];
+        let mut updates = Vec::new();
+        let result = runner
+            .run_steps(&steps, Path::new("/tmp/nested.json"), &[], &mut |update| {
+                updates.push(update);
+                ControlFlow::Continue(())
+            })
+            .await;
+
+        assert!(result.is_ok());
+        assert_eq!(updates.len(), 6);
+        assert!(matches!(
+            &updates[0].progress,
+            StepProgress::StepStarted { index: 0 }
+        ));
+        assert_eq!(
+            updates[1].path,
+            vec![
+                ProgressPathSegment::Step { index: 0 },
+                ProgressPathSegment::Procedure {
+                    name: "inner".to_string()
+                }
+            ]
+        );
+        assert_eq!(updates[1].progress, StepProgress::GroupStarted);
+        assert!(matches!(&updates[2].step, step::WorkflowStepType::Wait(_)));
+        assert_eq!(
+            updates[2].path.last(),
+            Some(&ProgressPathSegment::Step { index: 0 })
+        );
+        assert_eq!(
+            updates[3].progress,
+            StepProgress::StepCompleted { index: 0 }
+        );
+        assert_eq!(updates[4].progress, StepProgress::GroupCompleted);
+        assert_eq!(
+            updates[5].progress,
+            StepProgress::StepCompleted { index: 0 }
+        );
+    }
+
+    #[tokio::test]
+    async fn test_nested_iteration_updates_include_current_context() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let data_path = directory.path().join("items.json");
+        let workflow_path = directory.path().join("workflow.json");
+        tokio::fs::write(&data_path, r#"[{"name":"Ada"}]"#).await?;
+
+        let runner = RunningWorkflow::new(
+            WorkflowData {
+                name: "Iteration context".to_string(),
+                description: None,
+                procedures: vec![],
+                steps: vec![],
+                network_connection_timeout_sec: 0,
+            },
+            Box::new(default_config()),
+        );
+        let steps = vec![step::WorkflowStepType::ForEach(step::ForEachStep {
+            context_name: "item".to_string(),
+            items: step::iteration::IterationItems::File(step::iteration::FileIterator {
+                source_file: data_path,
+            }),
+            order: step::iteration::IterationOrder::Default,
+            preserve_context: false,
+            steps: vec![step::WorkflowStepType::Wait(step::WaitStep { duration: 0 })],
+            on_error: None,
+        })];
+        let mut updates = Vec::new();
+        let result = runner
+            .run_steps(&steps, &workflow_path, &[], &mut |update| {
+                updates.push(update);
+                ControlFlow::Continue(())
+            })
+            .await;
+
+        assert!(result.is_ok());
+        assert_eq!(updates.len(), 6);
+        assert_eq!(updates[1].context["item"]["name"], "Ada");
+        assert_eq!(updates[2].context["item"]["name"], "Ada");
+        assert!(updates[1].path.iter().any(|segment| matches!(
+            segment,
+            ProgressPathSegment::Iteration {
+                index: 0,
+                total: 1,
+                context_name
+            } if context_name == "item"
+        )));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn condition_progress_identifies_the_selected_branch() {
+        let runner = RunningWorkflow::new(
+            WorkflowData {
+                name: "Condition progress".to_string(),
+                description: None,
+                procedures: vec![],
+                steps: vec![],
+                network_connection_timeout_sec: 0,
+            },
+            Box::new(default_config()),
+        );
+        let steps = vec![step::WorkflowStepType::Condition(step::ConditionStep {
+            condition: step::Condition::Truthy(step::condition::TruthyCondition {
+                value: "enabled".into(),
+            }),
+            then: vec![step::WorkflowStepType::Wait(step::WaitStep { duration: 0 })],
+            else_: vec![],
+        })];
+        let mut updates = Vec::new();
+        let result = runner
+            .run_steps(
+                &steps,
+                Path::new("/tmp/condition.json"),
+                &[],
+                &mut |update| {
+                    updates.push(update);
+                    ControlFlow::Continue(())
+                },
+            )
+            .await;
+
+        assert!(result.is_ok());
+        assert_eq!(updates.len(), 6);
+        assert!(updates[1].path.iter().any(|segment| matches!(
+            segment,
+            ProgressPathSegment::ConditionBranch { then_branch: true }
+        )));
+        assert_eq!(updates[1].progress, StepProgress::GroupStarted);
+        assert_eq!(updates[4].progress, StepProgress::GroupCompleted);
+    }
+
+    #[tokio::test]
+    async fn failed_steps_emit_their_path_and_error() {
+        let runner = RunningWorkflow::new(
+            WorkflowData {
+                name: "Failed step".to_string(),
+                description: None,
+                procedures: vec![],
+                steps: vec![],
+                network_connection_timeout_sec: 0,
+            },
+            Box::new(default_config()),
+        );
+        let steps = vec![step::WorkflowStepType::Abort(step::AbortStep {
+            message: "stop here".into(),
+        })];
+        let mut updates = Vec::new();
+        let result = runner
+            .run_steps(
+                &steps,
+                Path::new("/tmp/failed-step.json"),
+                &[],
+                &mut |update| {
+                    updates.push(update);
+                    ControlFlow::Continue(())
+                },
+            )
+            .await;
+
+        assert!(result.is_err());
+        assert!(matches!(
+            &updates[1].progress,
+            StepProgress::StepFailed { index: 0, error } if error.contains("stop here")
+        ));
+        assert_eq!(
+            updates[1].path,
+            vec![ProgressPathSegment::Step { index: 0 }]
+        );
     }
 
     #[tokio::test]

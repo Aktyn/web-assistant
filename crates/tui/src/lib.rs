@@ -1,6 +1,11 @@
 mod common;
-mod tui;
-mod views;
+mod data;
+mod editor;
+mod highlighter;
+mod manager;
+mod tree;
+mod ui;
 
 pub mod inline;
-pub use tui::render_tui;
+pub use highlighter::{highlight_code, highlight_code_lang};
+pub use manager::render_tui;

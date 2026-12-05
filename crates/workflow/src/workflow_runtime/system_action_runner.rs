@@ -29,10 +29,16 @@ mod tests {
     use crate::workflow_data::WorkflowData;
     use crate::workflow_data::step::system_action::{NotifyAction, OpenUrlAction};
     use crate::workflow_runtime::RunningWorkflow;
-    use config::Config;
+    use config::{BrowserConfig, Config};
 
     fn default_config() -> Config {
-        Config::default()
+        Config {
+            browser: BrowserConfig {
+                headless: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
     }
 
     async fn make_runner() -> RunningWorkflow {

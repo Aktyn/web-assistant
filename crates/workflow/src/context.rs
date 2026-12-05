@@ -46,9 +46,18 @@ impl WorkflowContext {
         item.update(path, value)?;
         Ok(&**item)
     }
+
+    pub(crate) fn snapshot(&self) -> serde_json::Value {
+        serde_json::Value::Object(
+            self.store
+                .iter()
+                .map(|(name, item)| (name.clone(), item.get_data().clone()))
+                .collect(),
+        )
+    }
 }
 
-pub(crate) trait WorkflowContextItem: std::fmt::Debug {
+pub(crate) trait WorkflowContextItem: std::fmt::Debug + Send {
     /// Returns reference to the whole object data
     fn get_data(&self) -> &serde_json::Value;
 
