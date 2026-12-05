@@ -1,3 +1,4 @@
+use crate::ui::palette as get_palette;
 use anyhow::Context;
 use ratatui::{
     TerminalOptions, Viewport,
@@ -6,8 +7,6 @@ use ratatui::{
     text::{Line, Span, Text},
     widgets::{Block, BorderType, Borders},
 };
-
-use super::common::palette;
 
 #[derive(Default)]
 pub struct StructDocs {
@@ -23,7 +22,9 @@ pub fn print_struct(docs: &StructDocs) -> anyhow::Result<()> {
         anyhow::bail!("Field names and docs must have the same length");
     }
 
+    let palette = get_palette();
     let total_docs_lines: usize = docs.field_docs.iter().map(|doc| doc.lines().count()).sum();
+    let first_description_line = docs.description.lines().next().unwrap_or_default();
     let max_line_length = docs
         .field_names
         .iter()
@@ -34,7 +35,7 @@ pub fn print_struct(docs: &StructDocs) -> anyhow::Result<()> {
         })
         .max()
         .unwrap_or_default()
-        .max(docs.description.len());
+        .max(first_description_line.len());
 
     let mut terminal = ratatui::init_with_options(TerminalOptions {
         viewport: Viewport::Inline(u16::try_from(total_docs_lines + 2).unwrap_or(u16::MAX)),
@@ -54,10 +55,10 @@ pub fn print_struct(docs: &StructDocs) -> anyhow::Result<()> {
             ]));
 
             let block = Block::bordered()
-                .fg(palette().muted_foreground)
+                .fg(palette.muted_foreground)
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
-                .title(format!(" {} ", docs.description).bold());
+                .title(format!(" {first_description_line} ").bold());
             frame.render_widget(block, area);
 
             let content_area = area.inner(Margin::from(1));
@@ -86,7 +87,7 @@ pub fn print_struct(docs: &StructDocs) -> anyhow::Result<()> {
                     Constraint::Fill(1),
                 ]));
 
-                let name_span = Span::from(name).fg(palette().foreground).bold();
+                let name_span = Span::from(name).fg(palette.foreground).bold();
                 frame.render_widget(name_span, name_area);
 
                 let docs = Text::from(

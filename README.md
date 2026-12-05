@@ -1,4 +1,3 @@
-
 # Web Assistant
 
 **Web Assistant** is a Rust-based browser automation tool that lets you create and run workflows to automate web tasks. It provides a powerful workflow system with a JSON-based configuration, supporting browser interactions, AI agent tasks, system actions, and complex control flow.
@@ -42,11 +41,11 @@
 
 ### Showcase
 
-  <img src="showcase/tui-1.png" alt="TUI Main View" width="800"/>
+  <img src="showcase/tui-1.webp" alt="TUI Workflows" width="832"/>
 
-  <img src="showcase/tui-2.png" alt="TUI Editor" width="800"/>
+  <img src="showcase/tui-2.webp" alt="TUI Monitoring" width="832"/>
 
-  <img src="showcase/tui-3.png" alt="TUI Run Monitor" width="800"/>
+  <img src="showcase/tui-3.webp" alt="TUI Files" width="900"/>
 
 ## Installation
 
