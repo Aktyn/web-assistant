@@ -1,4 +1,3 @@
-mod common;
 mod data;
 mod editor;
 mod highlighter;

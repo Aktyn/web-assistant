@@ -14,12 +14,12 @@ static SPECIAL_VALUE_GROUP_REGEX: LazyLock<Regex> =
 static INNER_GROUP_VALUE_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\{\{\s*(?P<value>[^}]*)\s*\}\}").expect("valid regex"));
 
+/// `WorkflowString`
+/// ---
 /// String value containing special code that unwraps into dynamic value
 /// Examples:
 /// - `{{ context.foo.property }}` -- retrieves specific context value
 /// - `{{url.pathname}}` -- returns the pathname of the current URL
-/// ---
-/// `WorkflowString`
 #[derive(Debug, Clone, DocumentedFields, Documented, PartialEq)]
 #[documented_fields(default = "Missing documentation", rename_all = "camelCase")]
 pub struct WorkflowString {
