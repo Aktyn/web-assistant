@@ -1,6 +1,12 @@
 # Web Assistant
 
+<img src="icon.png" alt="Web Assistant" width="192" />
+
 **Web Assistant** is a Rust-based browser automation tool that lets you create and run workflows to automate web tasks. It provides a powerful workflow system with a JSON-based configuration, supporting browser interactions, AI agent tasks, system actions, and complex control flow.
+
+[Open an issue to request features](https://github.com/Aktyn/web-assistant/issues/new)
+
+[![kofi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/U6J222F0OJ)
 
 * [Features](#features)
   + [Showcase](#showcase)
@@ -9,9 +15,9 @@
   + [From Source](#from-source)
   + [Install Locally](#install-locally)
 * [Quick Start](#quick-start)
-  + [1. Create a default configuration](#1.-create-a-default-configuration)
-  + [2. Create a Workflow](#2.-create-a-workflow)
-  + [3. Run the Workflow](#3.-run-the-workflow)
+  + [1. Create a default configuration](#1-create-a-default-configuration)
+  + [2. Create a Workflow](#2-create-a-workflow)
+  + [3. Run the Workflow](#3-run-the-workflow)
 * [Workflow Reference](#workflow-reference)
   + [Top-Level Fields](#top-level-fields)
   + [Step Types](#step-types)
