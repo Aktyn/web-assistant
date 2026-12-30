@@ -214,7 +214,9 @@ mod tests {
         };
         let result = print_struct(&docs);
         assert!(result.is_err());
-        let err = result.err().ok_or_else(|| anyhow::anyhow!("expected error"))?;
+        let err = result
+            .err()
+            .ok_or_else(|| anyhow::anyhow!("expected error"))?;
         assert!(err.to_string().contains("same length"));
         Ok(())
     }

@@ -105,12 +105,11 @@ impl Browser {
             context_options = context_options.downloads_path(downloads_dir.display().to_string());
         }
         log::info!(
-            "Starting browser {:#?}",
-            (
-                &browser_info.executable_path,
-                &browser_info.user_data_dir,
-                &headless
-            )
+            "Starting browser:\n\tExecutable: {:?}\n\tBrowser type: {:?}\n\tUser data directory: {:?}\n\tHeadless: {:?}",
+            browser_info.executable_path.display(),
+            browser_info.browser_type,
+            browser_info.user_data_dir,
+            headless
         );
 
         if let Some(data_dir) = browser_info.user_data_dir {

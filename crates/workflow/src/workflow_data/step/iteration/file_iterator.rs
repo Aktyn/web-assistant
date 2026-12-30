@@ -184,8 +184,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_get_file_iterator_items_relative_path_resolves_correctly() -> anyhow::Result<()>
-    {
+    async fn test_get_file_iterator_items_relative_path_resolves_correctly() -> anyhow::Result<()> {
         let tmp = TempDir::new()?;
         let wf_subdir = tmp.path().join("workflows");
         std::fs::create_dir_all(&wf_subdir)?;

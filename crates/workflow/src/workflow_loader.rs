@@ -143,10 +143,8 @@ mod tests {
     #[tokio::test]
     async fn test_load_from_directory_ignores_non_json_files() -> Result<()> {
         let tmp = tempfile::tempdir()?;
-        tokio::fs::write(tmp.path().join("readme.txt"), "hello")
-            .await?;
-        tokio::fs::write(tmp.path().join("config.yaml"), "key: value")
-            .await?;
+        tokio::fs::write(tmp.path().join("readme.txt"), "hello").await?;
+        tokio::fs::write(tmp.path().join("config.yaml"), "key: value").await?;
         let workflows = load_from_directory(tmp.path()).await?;
         assert!(workflows.is_empty());
         Ok(())
@@ -155,8 +153,7 @@ mod tests {
     #[tokio::test]
     async fn test_load_from_directory_with_invalid_json_reports_error() -> Result<()> {
         let tmp = tempfile::tempdir()?;
-        tokio::fs::write(tmp.path().join("bad.json"), "{invalid json!!!")
-            .await?;
+        tokio::fs::write(tmp.path().join("bad.json"), "{invalid json!!!").await?;
         let workflows = load_from_directory(tmp.path()).await?;
         assert_eq!(workflows.len(), 1);
         match &workflows[0].state {
@@ -207,8 +204,7 @@ mod tests {
         )
         .await?;
         // Only top-level files should be loaded, not nested ones.
-        tokio::fs::write(tmp.path().join("top.json"), r#"{"name": "Top","steps":[]}"#)
-            .await?;
+        tokio::fs::write(tmp.path().join("top.json"), r#"{"name": "Top","steps":[]}"#).await?;
         let workflows = load_from_directory(tmp.path()).await?;
         assert_eq!(workflows.len(), 1);
         match &workflows[0].state {
@@ -277,8 +273,7 @@ mod tests {
     async fn test_load_from_file_wrong_extension() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("workflow.txt");
-        tokio::fs::write(&path, r#"{"name":"WrongExt"}"#)
-            .await?;
+        tokio::fs::write(&path, r#"{"name":"WrongExt"}"#).await?;
         let result = load_from_file(&path).await;
         assert!(result.is_err());
         assert!(

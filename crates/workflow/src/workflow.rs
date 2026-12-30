@@ -283,8 +283,7 @@ mod tests {
     async fn test_load_from_directory_ignores_non_json_files() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         // Write a non-json file that should be ignored.
-        tokio::fs::write(tmp.path().join("readme.txt"), "hello")
-            .await?;
+        tokio::fs::write(tmp.path().join("readme.txt"), "hello").await?;
         let workflows = load_from_directory(tmp.path()).await?;
         assert!(workflows.is_empty());
         Ok(())

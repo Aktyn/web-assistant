@@ -238,9 +238,9 @@ mod tests {
             handled_count: Arc::new(AtomicUsize::new(0)),
             page_enabled: Arc::new(AtomicBool::new(false)),
         };
-        let Ok(prev) = wd
-            .page_enabled
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        let Ok(prev) =
+            wd.page_enabled
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         else {
             return Err(anyhow::anyhow!("compare_exchange unexpectedly failed"));
         };

@@ -567,7 +567,11 @@ mod tests {
         assert_eq!(output.action.len(), 1);
         match &output.action[0] {
             Action::Click { index } => assert_eq!(*index, 3),
-            other => return Err(anyhow!("Expected Click action from fallback, got {other:?}")),
+            other => {
+                return Err(anyhow!(
+                    "Expected Click action from fallback, got {other:?}"
+                ));
+            }
         }
         Ok(())
     }

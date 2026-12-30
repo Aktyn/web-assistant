@@ -107,7 +107,7 @@ fn browser_type_from_name(executable_path: &Path) -> Option<BrowserType> {
     // "chrom" matches both "chrome" and "chromium"; "brave" is Chromium-based.
     if name.contains("chrom") || name.contains("brave") {
         Some(BrowserType::Chrome)
-    } else if name.contains("firefox") {
+    } else if name.contains("firefox") || name.contains("camoucat") {
         Some(BrowserType::Firefox)
     } else {
         None
@@ -138,7 +138,7 @@ fn browser_type_from_version(executable_path: &Path) -> Option<BrowserType> {
     )
     .to_lowercase();
 
-    if text.contains("firefox") || text.contains("mozilla") {
+    if text.contains("firefox") || text.contains("mozilla") || text.contains("camoucat") {
         Some(BrowserType::Firefox)
     } else if text.contains("chrom") {
         Some(BrowserType::Chrome)

@@ -481,16 +481,15 @@ mod tests {
         let json = serde_json::to_string(&state)?;
         let restored: AgentStepState = serde_json::from_str(&json)?;
         let Some(restored_interacted) = &restored.interacted_element else {
-            return Err(anyhow::anyhow!(
-                "restored.interacted_element is None"
-            ));
+            return Err(anyhow::anyhow!("restored.interacted_element is None"));
         };
         let Some(state_interacted) = &state.interacted_element else {
-            return Err(anyhow::anyhow!(
-                "state.interacted_element is None"
-            ));
+            return Err(anyhow::anyhow!("state.interacted_element is None"));
         };
-        assert_eq!(restored_interacted[0].attributes, state_interacted[0].attributes);
+        assert_eq!(
+            restored_interacted[0].attributes,
+            state_interacted[0].attributes
+        );
         Ok(())
     }
 

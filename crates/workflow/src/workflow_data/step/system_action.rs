@@ -81,7 +81,7 @@ mod tests {
                 assert_eq!(n.message, WorkflowString::new("Test notification"));
             }
             SystemAction::OpenUrl(other) => {
-                return Err(anyhow::anyhow!("Expected Notify, got {other:?}"))
+                return Err(anyhow::anyhow!("Expected Notify, got {other:?}"));
             }
         }
         Ok(())

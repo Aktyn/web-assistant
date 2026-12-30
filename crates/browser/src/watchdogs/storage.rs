@@ -311,7 +311,10 @@ mod tests {
 
         let restored: OriginEntry = serde_json::from_str(&json)?;
         assert_eq!(restored.origin, "https://example.com");
-        assert_eq!(restored.local_storage.as_deref().map(<[StorageItem]>::len), Some(2));
+        assert_eq!(
+            restored.local_storage.as_deref().map(<[StorageItem]>::len),
+            Some(2)
+        );
         assert!(restored.session_storage.is_none());
         Ok(())
     }
@@ -436,10 +439,14 @@ mod tests {
         assert_eq!(state.cookies.len(), 1);
         assert_eq!(state.origins.len(), 1);
         let Some(local) = &state.origins[0].local_storage else {
-            return Err(anyhow::anyhow!("expected local_storage in python-format json"));
+            return Err(anyhow::anyhow!(
+                "expected local_storage in python-format json"
+            ));
         };
         let Some(session) = &state.origins[0].session_storage else {
-            return Err(anyhow::anyhow!("expected session_storage in python-format json"));
+            return Err(anyhow::anyhow!(
+                "expected session_storage in python-format json"
+            ));
         };
         assert_eq!(local[0].name, "key1");
         assert_eq!(session[0].value, "sval");

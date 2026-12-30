@@ -57,7 +57,8 @@ mod tests {
     }
 
     #[test]
-    fn test_hex_colors_config_serializes_with_camel_case_aliases() -> Result<(), serde_json::Error> {
+    fn test_hex_colors_config_serializes_with_camel_case_aliases() -> Result<(), serde_json::Error>
+    {
         let config = HexColorsConfig {
             background: Some("#000000".to_string()),
             foreground: Some("#ffffff".to_string()),
@@ -75,7 +76,8 @@ mod tests {
     }
 
     #[test]
-    fn test_hex_colors_config_deserializes_with_camel_case_aliases() -> Result<(), serde_json::Error> {
+    fn test_hex_colors_config_deserializes_with_camel_case_aliases() -> Result<(), serde_json::Error>
+    {
         let json = "{\"background\": \"#000000\", \"mutedForeground\": \"#888888\", \"errorForeground\": \"#ff0000\", \"successForeground\": \"#00ff00\"}";
         let config: HexColorsConfig = serde_json::from_str(json)?;
         assert_eq!(config.background, Some("#000000".to_string()));

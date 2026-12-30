@@ -149,43 +149,36 @@ mod tests {
     fn test_explain_workflow_example_json_roundtrip() -> anyhow::Result<()> {
         // Verify the example JSON produced by explain_workflow(true) can be
         // deserialized back into WorkflowData
-        let example_json =
-            serde_json::to_string_pretty(&workflow::workflow_data::WorkflowData {
-                name: String::from("Complete Example"),
-                description: Some(String::from(
-                    "A comprehensive example workflow demonstrating all step types and their parameters",
-                )),
-                procedures: vec![
-                    workflow::workflow_data::WorkflowProcedure {
-                        name: String::from("main"),
-                        steps: vec![
-                            workflow::workflow_data::step::WorkflowStepType::PageAction(
-                                workflow::workflow_data::step::PageActionStep {
-                                    page_index: 0,
-                                    action: workflow::workflow_data::step::PageAction::Navigate(
-                                        workflow::workflow_data::step::page_action::NavigateAction {
-                                            url: "https://example.com".into(),
-                                        },
-                                    ),
-                                },
-                            ),
-                        ],
+        let example_json = serde_json::to_string_pretty(&workflow::workflow_data::WorkflowData {
+            name: String::from("Complete Example"),
+            description: Some(String::from(
+                "A comprehensive example workflow demonstrating all step types and their parameters",
+            )),
+            procedures: vec![workflow::workflow_data::WorkflowProcedure {
+                name: String::from("main"),
+                steps: vec![workflow::workflow_data::step::WorkflowStepType::PageAction(
+                    workflow::workflow_data::step::PageActionStep {
+                        page_index: 0,
+                        action: workflow::workflow_data::step::PageAction::Navigate(
+                            workflow::workflow_data::step::page_action::NavigateAction {
+                                url: "https://example.com".into(),
+                            },
+                        ),
                     },
-                ],
-                steps: vec![
-                    workflow::workflow_data::step::WorkflowStepType::PageAction(
-                        workflow::workflow_data::step::PageActionStep {
-                            page_index: 0,
-                            action: workflow::workflow_data::step::PageAction::Navigate(
-                                workflow::workflow_data::step::page_action::NavigateAction {
-                                    url: "https://github.com".into(),
-                                },
-                            ),
+                )],
+            }],
+            steps: vec![workflow::workflow_data::step::WorkflowStepType::PageAction(
+                workflow::workflow_data::step::PageActionStep {
+                    page_index: 0,
+                    action: workflow::workflow_data::step::PageAction::Navigate(
+                        workflow::workflow_data::step::page_action::NavigateAction {
+                            url: "https://github.com".into(),
                         },
                     ),
-                ],
-                network_connection_timeout_sec: 600,
-            })?;
+                },
+            )],
+            network_connection_timeout_sec: 600,
+        })?;
 
         // This should not panic
         let deserialized: workflow::workflow_data::WorkflowData =
