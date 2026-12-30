@@ -9,14 +9,39 @@ permissions:
   contents: write
 
 jobs:
-  build-and-release:
-    runs-on: ubuntu-latest
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-latest
+            use-cross: false
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-latest
+            use-cross: true
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+            use-cross: false
+          - target: x86_64-apple-darwin
+            runner: macos-latest
+            use-cross: false
+          - target: x86_64-pc-windows-msvc
+            runner: windows-latest
+            use-cross: false
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - name: Cache cargo registry
         uses: actions/cache@v4
@@ -25,28 +50,68 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-${{ matrix.target }}-cargo-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-
+            ${{ runner.os }}-${{ matrix.target }}-cargo-
 
       - name: Install system dependencies
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev
 
-      - name: Build release binary
-        run: cargo build --release
+      - name: Install cross
+        if: matrix.use-cross
+        run: cargo install cross --git https://github.com/cross-rs/cross --locked
 
-      - name: Create release archive
+      - name: Build release binary (cross)
+        if: matrix.use-cross
+        run: cross build --release --target ${{ matrix.target }}
+
+      - name: Build release binary
+        if: ${{ !matrix.use-cross }}
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Create release archive (POSIX)
+        if: runner.os != 'Windows'
         run: |
           VERSION=${GITHUB_REF_NAME#v}
-          ARCHIVE_NAME="web-assistant-${VERSION}-x86_64-unknown-linux-gnu"
+          ARCHIVE_NAME="web-assistant-${VERSION}-${TARGET}"
           mkdir -p dist/${ARCHIVE_NAME}
           cp target/release/web-assistant dist/${ARCHIVE_NAME}/
           cp README.md dist/${ARCHIVE_NAME}/ 2>/dev/null || true
           cp LICENSE dist/${ARCHIVE_NAME}/ 2>/dev/null || true
           cd dist && tar -czf ${ARCHIVE_NAME}.tar.gz ${ARCHIVE_NAME}
-          echo "ARCHIVE_PATH=dist/${ARCHIVE_NAME}.tar.gz" >> $GITHUB_OUTPUT
-          echo "ARCHIVE_NAME=${ARCHIVE_NAME}.tar.gz" >> $GITHUB_OUTPUT
-        id: archive
+
+      - name: Create release archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          $archiveName = "web-assistant-${version}-${env:TARGET}"
+          New-Item -ItemType Directory -Force -Path "dist/$archiveName" | Out-Null
+          Copy-Item "target/release/web-assistant.exe" "dist/$archiveName/"
+          Copy-Item "README.md" "dist/$archiveName/" -ErrorAction SilentlyContinue
+          Copy-Item "LICENSE" "dist/$archiveName/" -ErrorAction SilentlyContinue
+          Compress-Archive -Path "dist/$archiveName" -DestinationPath "dist/$archiveName.zip"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-assistant-${{ matrix.target }}
+          path: |
+            dist/web-assistant-*
+
+  release:
+    name: Create GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
 
       - name: Generate changelog
         run: |
@@ -59,6 +124,7 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: Release ${{ github.ref_name }}
           body_path: CHANGELOG.md
-          files: ${{ steps.archive.outputs.ARCHIVE_PATH }}
+          files: |
+            dist/**
           draft: false
           prerelease: false

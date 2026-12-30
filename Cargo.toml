@@ -4,7 +4,7 @@ members = ["crates/*"]
 default-members = ["crates/app"]
 
 [workspace.package]
-version = "0.2.2"
+version = "0.2.3"
 edition = "2024"
 
 [workspace.dependencies]
@@ -44,6 +44,13 @@ strip = true
 opt-level = 0
 lto = false
 strip = false
+
+# cross-rs config: aarch64-unknown-linux-gnu links libdbus-1 (notifica -> notify-rust -> dbus)
+[workspace.metadata.cross.target.aarch64-unknown-linux-gnu]
+pre-build = [
+    "dpkg --add-architecture $CROSS_DEB_ARCH",
+    "apt-get update && apt-get --assume-yes install libdbus-1-dev:$CROSS_DEB_ARCH",
+]
 
 [workspace.lints.clippy]
 print_stdout = "deny"
