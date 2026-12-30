@@ -76,7 +76,7 @@ jobs:
           VERSION=${GITHUB_REF_NAME#v}
           ARCHIVE_NAME="web-assistant-${VERSION}-${TARGET}"
           mkdir -p dist/${ARCHIVE_NAME}
-          cp target/release/web-assistant dist/${ARCHIVE_NAME}/
+          cp target/${TARGET}/release/web-assistant dist/${ARCHIVE_NAME}/
           cp README.md dist/${ARCHIVE_NAME}/ 2>/dev/null || true
           cp LICENSE dist/${ARCHIVE_NAME}/ 2>/dev/null || true
           cd dist && tar -czf ${ARCHIVE_NAME}.tar.gz ${ARCHIVE_NAME}
@@ -88,7 +88,7 @@ jobs:
           $version = "${{ github.ref_name }}".TrimStart("v")
           $archiveName = "web-assistant-${version}-${env:TARGET}"
           New-Item -ItemType Directory -Force -Path "dist/$archiveName" | Out-Null
-          Copy-Item "target/release/web-assistant.exe" "dist/$archiveName/"
+          Copy-Item "target/$env:TARGET/release/web-assistant.exe" "dist/$archiveName/"
           Copy-Item "README.md" "dist/$archiveName/" -ErrorAction SilentlyContinue
           Copy-Item "LICENSE" "dist/$archiveName/" -ErrorAction SilentlyContinue
           Compress-Archive -Path "dist/$archiveName" -DestinationPath "dist/$archiveName.zip"
