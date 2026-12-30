@@ -98,6 +98,7 @@ pub fn find_executable() -> Result<PathBuf> {
 
 /// Get user data directory for Chrome
 #[must_use]
+#[cfg_attr(target_os = "windows", allow(unused_variables))]
 fn get_default_user_data_dir(executable: Option<&Path>) -> Option<PathBuf> {
     let home = utils::system::home_dir()?;
 

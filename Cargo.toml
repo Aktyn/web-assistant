@@ -4,7 +4,7 @@ members = ["crates/*"]
 default-members = ["crates/app"]
 
 [workspace.package]
-version = "0.2.4"
+version = "0.2.5"
 edition = "2024"
 
 [workspace.dependencies]
@@ -46,10 +46,11 @@ lto = false
 strip = false
 
 # cross-rs config: aarch64-unknown-linux-gnu links libdbus-1 (notifica -> notify-rust -> dbus)
+# and OpenSSL (native-tls -> openssl-sys), so the cross container needs both dev packages
 [workspace.metadata.cross.target.aarch64-unknown-linux-gnu]
 pre-build = [
     "dpkg --add-architecture $CROSS_DEB_ARCH",
-    "apt-get update && apt-get --assume-yes install libdbus-1-dev:$CROSS_DEB_ARCH",
+    "apt-get update && apt-get --assume-yes install libdbus-1-dev:$CROSS_DEB_ARCH libssl-dev:$CROSS_DEB_ARCH",
 ]
 
 [workspace.lints.clippy]

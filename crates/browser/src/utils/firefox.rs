@@ -28,7 +28,7 @@ fn get_default_user_data_dir(_executable: Option<&Path>) -> Option<PathBuf> {
         let app_data = std::env::var("APPDATA")
             .ok()
             .map(PathBuf::from)
-            .or_else(|| home.join("AppData/Roaming"))?;
+            .or_else(|| Some(home.join("AppData/Roaming")))?;
         Some(app_data.join("Mozilla/Firefox"))
     }
 }
