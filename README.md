@@ -412,7 +412,8 @@ The `config.jsonc` file (JSONC format - JSON with comments) controls browser, ag
     "executablePath": "/usr/bin/chromium",
     "userDataDir": "/tmp/browser-data",
     "downloadsDir": "/tmp/downloads",
-    "cdpUrl": "http://localhost:9222"
+    "cdpUrl": "http://localhost:9222",
+    "proxy": "socks5://127.0.0.1:9050"
   },
 
   // AI Agent configuration

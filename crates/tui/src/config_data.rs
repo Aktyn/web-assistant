@@ -110,7 +110,7 @@ pub(crate) fn is_optional_string(path: &[String]) -> bool {
             if (section == "browser"
                 && matches!(
                     field.as_str(),
-                    "executablePath" | "userDataDir" | "downloadsDir" | "cdpUrl"
+                    "executablePath" | "userDataDir" | "downloadsDir" | "cdpUrl" | "proxy"
                 ))
                 || (section == "tuiColors"
                     && config::HexColorsConfig::FIELD_NAMES.contains(&field.as_str()))
@@ -272,7 +272,13 @@ mod tests {
 
     #[test]
     fn is_optional_string_accepts_optional_browser_fields() {
-        for field in ["executablePath", "userDataDir", "downloadsDir", "cdpUrl"] {
+        for field in [
+            "executablePath",
+            "userDataDir",
+            "downloadsDir",
+            "cdpUrl",
+            "proxy",
+        ] {
             assert!(
                 is_optional_string(&path(&["browser", field])),
                 "browser.{field} should be an optional string"

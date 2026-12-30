@@ -4,6 +4,7 @@ use crate::utils::browser_info;
 use crate::watchdogs::BrowserWatchdogs;
 use anyhow::{Context, Result, anyhow};
 use base64::{Engine as _, engine::general_purpose};
+use playwright_rs::protocol::ProxySettings;
 use playwright_rs::{
     BrowserContext, BrowserContextOptions, ClickOptions, LaunchOptions, Locator, Page, Playwright,
     WaitUntil,
@@ -104,12 +105,16 @@ impl Browser {
         if let Some(downloads_dir) = &self.config.downloads_dir {
             context_options = context_options.downloads_path(downloads_dir.display().to_string());
         }
+        if let Some(ref proxy) = self.config.proxy {
+            context_options = context_options.proxy(ProxySettings::new(proxy.clone()));
+        }
         log::info!(
-            "Starting browser:\n\tExecutable: {:?}\n\tBrowser type: {:?}\n\tUser data directory: {:?}\n\tHeadless: {:?}",
+            "Starting browser:\n\tExecutable: {:?}\n\tBrowser type: {:?}\n\tUser data directory: {:?}\n\tHeadless: {:?}\n\tProxy: {:?}",
             browser_info.executable_path.display(),
             browser_info.browser_type,
             browser_info.user_data_dir,
-            headless
+            headless,
+            self.config.proxy
         );
 
         if let Some(data_dir) = browser_info.user_data_dir {

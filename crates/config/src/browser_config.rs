@@ -27,6 +27,12 @@ pub struct BrowserConfig {
     #[allow(clippy::doc_markdown)]
     #[serde(alias = "cdpUrl", rename = "cdpUrl")]
     pub cdp_url: Option<String>,
+
+    /// The address of the proxy used when launching the browser
+    /// e.g. `socks5://127.0.0.1:9050` or `http://127.0.0.1:3128`
+    /// Browser traffic is routed through this proxy
+    #[allow(clippy::doc_markdown)]
+    pub proxy: Option<String>,
 }
 
 #[cfg(test)]
@@ -41,6 +47,7 @@ mod tests {
         assert!(config.user_data_dir.is_none());
         assert!(config.downloads_dir.is_none());
         assert!(config.cdp_url.is_none());
+        assert!(config.proxy.is_none());
     }
 
     #[test]
@@ -51,6 +58,7 @@ mod tests {
             user_data_dir: Some(PathBuf::from("/tmp/user-data")),
             downloads_dir: Some(PathBuf::from("/tmp/downloads")),
             cdp_url: Some("http://localhost:9222".to_string()),
+            proxy: Some("socks5://127.0.0.1:9050".to_string()),
         };
         let json = serde_json::to_value(&config)?;
         assert_eq!(json["headless"], true);
@@ -58,12 +66,13 @@ mod tests {
         assert_eq!(json["userDataDir"], "/tmp/user-data");
         assert_eq!(json["downloadsDir"], "/tmp/downloads");
         assert_eq!(json["cdpUrl"], "http://localhost:9222");
+        assert_eq!(json["proxy"], "socks5://127.0.0.1:9050");
         Ok(())
     }
 
     #[test]
     fn test_browser_config_deserializes_with_camel_case_aliases() -> Result<(), serde_json::Error> {
-        let json = "{\"headless\": true, \"executablePath\": \"/usr/bin/chrome\", \"userDataDir\": \"/tmp/user-data\", \"downloadsDir\": \"/tmp/downloads\", \"cdpUrl\": \"http://localhost:9222\"}";
+        let json = "{\"headless\": true, \"executablePath\": \"/usr/bin/chrome\", \"userDataDir\": \"/tmp/user-data\", \"downloadsDir\": \"/tmp/downloads\", \"cdpUrl\": \"http://localhost:9222\", \"proxy\": \"socks5://127.0.0.1:9050\"}";
         let config: BrowserConfig = serde_json::from_str(json)?;
         assert!(config.headless);
         assert_eq!(
@@ -73,6 +82,7 @@ mod tests {
         assert_eq!(config.user_data_dir, Some(PathBuf::from("/tmp/user-data")));
         assert_eq!(config.downloads_dir, Some(PathBuf::from("/tmp/downloads")));
         assert_eq!(config.cdp_url, Some("http://localhost:9222".to_string()));
+        assert_eq!(config.proxy, Some("socks5://127.0.0.1:9050".to_string()));
         Ok(())
     }
 
@@ -104,6 +114,7 @@ mod tests {
         assert!(names.contains(&"userDataDir"));
         assert!(names.contains(&"downloadsDir"));
         assert!(names.contains(&"cdpUrl"));
+        assert!(names.contains(&"proxy"));
         assert_ne!(BrowserConfig::FIELD_DOCS.len(), 0);
     }
 
@@ -112,10 +123,12 @@ mod tests {
         let config = BrowserConfig {
             headless: true,
             cdp_url: Some("http://localhost:9222".to_string()),
+            proxy: Some("socks5://127.0.0.1:9050".to_string()),
             ..Default::default()
         };
         let cloned = config.clone();
         assert_eq!(cloned.cdp_url, config.cdp_url);
+        assert_eq!(cloned.proxy, config.proxy);
         assert_eq!(cloned.headless, config.headless);
     }
 }

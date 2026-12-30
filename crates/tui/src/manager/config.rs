@@ -781,6 +781,17 @@ mod tests {
     }
 
     #[test]
+    fn committing_text_sets_the_optional_proxy_string() -> Result<()> {
+        let mut app = config_app()?;
+        app.commit_config_field(&path(&["browser", "proxy"]), "socks5://127.0.0.1:9050")?;
+        assert_eq!(
+            field(&app, &["browser", "proxy"]),
+            Some(&Value::from("socks5://127.0.0.1:9050"))
+        );
+        Ok(())
+    }
+
+    #[test]
     fn committing_empty_text_keeps_an_optional_string_null() -> Result<()> {
         let mut app = config_app()?;
         app.commit_config_field(&path(&["browser", "cdpUrl"]), "")?;

@@ -40,7 +40,10 @@
     // The URL of the Chrome DevTools Protocol (CDP) endpoint
     // If omitted, a new browser instance will be launched
     // Use this to connect to an already running browser with --remote-debugging-port=9222
-    "cdpUrl": "http://localhost:9222"
+    "cdpUrl": "http://localhost:9222",
+    // The address of the proxy used when launching the browser
+    // e.g. socks5://127.0.0.1:9050 or http://127.0.0.1:3128
+    "proxy": "socks5://127.0.0.1:9050"
   },
 
   // AI Agent configuration for LLM-powered automation steps
