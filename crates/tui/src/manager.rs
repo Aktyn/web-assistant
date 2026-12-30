@@ -362,7 +362,8 @@ mod tests {
                 "executablePath": null,
                 "userDataDir": null,
                 "downloadsDir": null,
-                "cdpUrl": null
+                "cdpUrl": null,
+                "proxy": null
             },
             "agent": {
                 "model": "",

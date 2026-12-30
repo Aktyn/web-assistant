@@ -125,7 +125,6 @@ impl TextArea {
     fn total_visual_rows(&self, width: usize) -> usize {
         let width = width.max(1);
         self.chars
-            .as_slice()
             .split(|character| *character == '\n')
             .map(|line| line.len().max(1).div_ceil(width))
             .sum()
