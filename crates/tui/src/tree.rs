@@ -275,7 +275,7 @@ pub(crate) fn append_at_path(value: &mut Value, path: &[String], child: Value) -
     }
 }
 
-pub(crate) fn step_templates() -> [(&'static str, Value); 16] {
+pub(crate) fn step_templates() -> [(&'static str, Value); 17] {
     [
         (
             "Page action · Navigate",
@@ -304,6 +304,10 @@ pub(crate) fn step_templates() -> [(&'static str, Value); 16] {
         (
             "System action · Open URL",
             json!({"type":"system-action","action":{"type":"open-url","url":""}}),
+        ),
+        (
+            "System action · Run command",
+            json!({"type":"system-action","action":{"type":"run-command","command":"","contextName":"","detached":false}}),
         ),
         (
             "Condition · Truthy",

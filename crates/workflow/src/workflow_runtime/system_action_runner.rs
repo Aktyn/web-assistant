@@ -1,5 +1,6 @@
 use anyhow::Result;
 
+use super::context;
 use super::step;
 
 impl super::RunningWorkflow {
@@ -16,6 +17,40 @@ impl super::RunningWorkflow {
                 let url = open_url_action.url.parse(self).await?;
                 logger.info(&format!("Opening url: {url}"));
                 utils::system::run_open_command(&url)?;
+            }
+            step::SystemAction::RunCommand(run_command_action) => {
+                let command = run_command_action.command.parse(self).await?;
+                logger.info(&format!("Running command: {command}"));
+                if run_command_action.detached == Some(true) {
+                    utils::system::run_system_command_detached(&command)?;
+
+                    if let Some(context_name) = &run_command_action.context_name {
+                        self.context.lock().await.set_item(
+                            context_name,
+                            Box::new(context::BasicContextItem::new(serde_json::Value::Null)),
+                        );
+                    }
+                } else {
+                    let output = utils::system::run_system_command(&command).await?;
+                    log::info!("Command output: \"{output:#?}\"");
+
+                    if let Some(context_name) = &run_command_action.context_name {
+                        let exit_code = output.status.code().unwrap_or(-1);
+
+                        let parsed_output = serde_json::json!({
+                            "exit_code": exit_code,
+                            "stdout": String::from_utf8_lossy(&output.stdout),
+                            "stderr": String::from_utf8_lossy(&output.stderr),
+                        });
+
+                        let basic_context_item =
+                            Box::new(context::BasicContextItem::new(parsed_output));
+                        self.context
+                            .lock()
+                            .await
+                            .set_item(context_name, basic_context_item);
+                    }
+                }
             }
         }
 

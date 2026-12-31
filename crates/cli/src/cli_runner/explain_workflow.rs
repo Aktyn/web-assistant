@@ -55,6 +55,8 @@ pub(crate) fn explain_workflow(include_example: bool) -> Result<()> {
     print_lines(1);
     print_struct_docs!(workflow_step::system_action::OpenUrlAction, 4)?;
     print_lines(1);
+    print_struct_docs!(workflow_step::system_action::RunCommandAction, 4)?;
+    print_lines(1);
     print_struct_docs!(workflow_step::WaitStep, 2)?;
     print_lines(1);
     print_struct_docs!(workflow_step::AbortStep, 2)?;
@@ -296,6 +298,15 @@ fn example_system_action(
             workflow_step::SystemAction::Notify(workflow_step::system_action::NotifyAction {
                 message: WorkflowString::from("Workflow completed successfully"),
             })
+        }
+        workflow_step::system_action::SystemActionDiscriminants::RunCommand => {
+            workflow_step::SystemAction::RunCommand(
+                workflow_step::system_action::RunCommandAction {
+                    command: WorkflowString::from("echo 'Hello, world!'"),
+                    context_name: Some(String::from("commandOutput")),
+                    detached: Some(false),
+                },
+            )
         }
     }
 }

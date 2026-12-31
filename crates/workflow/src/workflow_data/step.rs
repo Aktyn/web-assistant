@@ -1,8 +1,8 @@
 mod agent;
 pub mod condition;
 pub mod context;
+mod flow_control;
 pub mod iteration;
-mod misc;
 pub mod page_action;
 mod procedure;
 pub mod system_action;
@@ -14,8 +14,8 @@ pub(crate) use super::WorkflowString;
 pub use agent::AgentStep;
 pub use condition::{Condition, ConditionStep};
 pub use context::UpdateContextStep;
+pub use flow_control::{AbortStep, WaitStep};
 pub use iteration::ForEachStep;
-pub use misc::{AbortStep, WaitStep};
 pub use page_action::{PageAction, PageActionStep};
 pub use procedure::RunProcedureStep;
 pub use system_action::{SystemAction, SystemActionStep};
@@ -39,8 +39,8 @@ pub enum WorkflowStepType {
     #[serde(alias = "update-context", rename = "update-context")]
     UpdateContext(context::UpdateContextStep),
 
-    Wait(misc::WaitStep),
-    Abort(misc::AbortStep),
+    Wait(flow_control::WaitStep),
+    Abort(flow_control::AbortStep),
 }
 
 #[cfg(test)]

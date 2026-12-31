@@ -69,7 +69,7 @@ impl super::RunningWorkflow {
 
                 match browser.run_script(&code).await {
                     Ok(evaluated_response) => {
-                        logger.info(&format!("Evaluated response: \"{evaluated_response:#?}\""));
+                        log::info!("Evaluated response: \"{evaluated_response:#?}\"");
                         if let Some(context_name) = &evaluate_action.context_name {
                             let basic_context_item = Box::new(context::BasicContextItem::new(
                                 evaluated_response.unwrap_or(serde_json::Value::Null),

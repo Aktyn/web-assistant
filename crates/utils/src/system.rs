@@ -1,5 +1,9 @@
 use anyhow::{Result, anyhow};
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    process::{Output, Stdio},
+};
+use tokio::process::{Child, Command};
 
 /// Returns the user's home directory across Linux, macOS, and Windows.
 #[must_use]
@@ -13,9 +17,9 @@ pub fn home_dir() -> Option<PathBuf> {
 /// Runs system command that opens given file in its default application
 /// # Errors
 /// Returns an error if the command fails
-pub fn run_open_command(target: &str) -> Result<std::process::Child> {
+pub fn run_open_command(target: &str) -> Result<Child> {
     let mut command = if cfg!(target_os = "windows") {
-        let mut cmd = std::process::Command::new("cmd");
+        let mut cmd = Command::new("cmd");
         cmd.args(["/C", "start", ""]);
         cmd.arg(target);
         cmd
@@ -25,15 +29,32 @@ pub fn run_open_command(target: &str) -> Result<std::process::Child> {
         } else {
             "xdg-open"
         };
-        let mut cmd = std::process::Command::new(program);
+        let mut cmd = Command::new(program);
         cmd.arg(target);
         cmd
     };
 
     command
-        .stdout(std::process::Stdio::null())
+        .stdout(Stdio::null())
         .spawn()
         .map_err(|e| anyhow!("failed to open \"{target}\": {e}"))
+}
+
+pub async fn run_system_command(command: &str) -> Result<Output> {
+    let mut command = Command::new(command);
+    command
+        .stdout(Stdio::null())
+        .output()
+        .await
+        .map_err(|e| anyhow!("failed to run command \"{command:?}\": {e}"))
+}
+
+pub fn run_system_command_detached(command: &str) -> Result<Child> {
+    let mut command = Command::new(command);
+    command
+        .stdout(Stdio::null())
+        .spawn()
+        .map_err(|e| anyhow!("failed to run command \"{command:?}\": {e}"))
 }
 
 #[cfg(test)]

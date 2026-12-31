@@ -23,6 +23,9 @@ pub enum SystemAction {
     #[serde(alias = "open-url", rename = "open-url")]
     OpenUrl(OpenUrlAction),
     Notify(NotifyAction),
+    #[serde(alias = "run-command", rename = "run-command")]
+    RunCommand(RunCommandAction),
+    //TODO: REST API calls
 }
 
 /// `NotifyAction` - sends system notification
@@ -37,8 +40,36 @@ pub struct NotifyAction {
 #[derive(Debug, Deserialize, Serialize, Clone, DocumentedFields, Documented)]
 #[documented_fields(default = "Missing documentation", rename_all = "camelCase")]
 pub struct OpenUrlAction {
-    /// URL to open
+    /// URL to open in default browser
+    /// or file to open in default application
     pub url: WorkflowString,
+}
+
+/// `RunCommandAction` - runs a command
+#[derive(Debug, Deserialize, Serialize, Clone, DocumentedFields, Documented)]
+#[documented_fields(default = "Missing documentation", rename_all = "camelCase")]
+pub struct RunCommandAction {
+    /// Command to run
+    pub command: WorkflowString,
+
+    /// Upserts context with the value returned from evaluated code
+    /// If not provided, the context will not be created/updated
+    /// This context will be set to null in `detached` mode, i.e., unused
+    /// Command output will be stored in the context as the following JSON:
+    /// ```json
+    /// {
+    ///     "exit_code": <exit_code>,
+    ///     "stdout": <stdout>,
+    ///     "stderr": <stderr>
+    /// }
+    /// ```
+    #[serde(default, alias = "contextName", rename = "contextName")]
+    pub context_name: Option<String>,
+
+    /// Whether to run the command in detached mode
+    /// Command output will not be captured,
+    /// therefore given context will be set to null
+    pub detached: Option<bool>,
 }
 
 #[cfg(test)]
