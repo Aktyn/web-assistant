@@ -1,7 +1,16 @@
+use agent::PromptMode;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashSet},
     path::{Component, Path},
+};
+use strum::IntoEnumIterator;
+use workflow::workflow_data::step::{
+    WorkflowStepTypeDiscriminants,
+    condition::ConditionDiscriminants,
+    iteration::{IterationItemsDiscriminants, IterationOrder},
+    page_action::PageActionDiscriminants,
+    system_action::SystemActionDiscriminants,
 };
 
 #[derive(Debug, Clone)]
@@ -275,85 +284,144 @@ pub(crate) fn append_at_path(value: &mut Value, path: &[String], child: Value) -
     }
 }
 
-pub(crate) fn step_templates() -> [(&'static str, Value); 17] {
-    [
-        (
-            "Page action · Navigate",
-            json!({"type":"page-action","pageIndex":0,"action":{"type":"navigate","url":""}}),
-        ),
-        (
-            "Page action · Input",
-            json!({"type":"page-action","pageIndex":0,"action":{"type":"input","selector":"","value":""}}),
-        ),
-        (
-            "Page action · Click",
-            json!({"type":"page-action","pageIndex":0,"action":{"type":"click","selector":"","waitForNavigation":false}}),
-        ),
-        (
-            "Page action · Evaluate JavaScript",
-            json!({"type":"page-action","pageIndex":0,"action":{"type":"evaluate","script":"","contextName":null}}),
-        ),
-        (
-            "Agent",
-            json!({"type":"agent","task":"","maxSteps":64,"historyOutput":null,"promptMode":"standard"}),
-        ),
-        (
-            "System action · Notify",
-            json!({"type":"system-action","action":{"type":"notify","message":""}}),
-        ),
-        (
-            "System action · Open URL",
-            json!({"type":"system-action","action":{"type":"open-url","url":""}}),
-        ),
-        (
-            "System action · Run command",
-            json!({"type":"system-action","action":{"type":"run-command","command":"","contextName":"","detached":false}}),
-        ),
-        (
-            "Condition · Truthy",
-            json!({"type":"condition","condition":{"type":"truthy","value":""},"then":[],"else":[]}),
-        ),
-        (
-            "Condition · Equal",
-            json!({"type":"condition","condition":{"type":"equal","left":"","right":""},"then":[],"else":[]}),
-        ),
-        (
-            "Condition · Match regex",
-            json!({"type":"condition","condition":{"type":"match-regex","value":"","pattern":""},"then":[],"else":[]}),
-        ),
-        (
-            "Condition · Has element",
-            json!({"type":"condition","condition":{"type":"has-element","selector":""},"then":[],"else":[]}),
-        ),
-        (
-            "For each · file iterator",
-            json!({"type":"for-each","contextName":"item","items":{"type":"file","sourceFile":"data.json"},"order":"default","preserveContext":false,"steps":[],"onError":null}),
-        ),
-        (
-            "Run procedure",
-            json!({"type":"run-procedure","procedure":""}),
-        ),
-        (
-            "Update context",
-            json!({"type":"update-context","key":"","value":null}),
-        ),
-        ("Wait", json!({"type":"wait","duration":1000})),
-        ("Abort", json!({"type":"abort","message":""})),
-    ]
+/// Templates for every workflow step type.
+///
+/// Iterates over the step type discriminants (and the discriminants of the
+/// nested action/condition/iterator enums) so the compiler rejects a new
+/// enum variant until a template for it is provided here.
+pub(crate) fn step_templates() -> Vec<(&'static str, Value)> {
+    let mut templates = Vec::new();
+    for step_type in WorkflowStepTypeDiscriminants::iter() {
+        match step_type {
+            WorkflowStepTypeDiscriminants::PageAction => {
+                templates.extend(page_action_templates());
+            }
+            WorkflowStepTypeDiscriminants::Agent => templates.push((
+                "Agent",
+                json!({"type":"agent","task":"","maxSteps":64,"historyOutput":null,"promptMode":"standard"}),
+            )),
+            WorkflowStepTypeDiscriminants::SystemAction => {
+                templates.extend(system_action_templates());
+            }
+            WorkflowStepTypeDiscriminants::Condition => {
+                templates.extend(condition_templates());
+            }
+            WorkflowStepTypeDiscriminants::ForEach => templates.extend(for_each_templates()),
+            WorkflowStepTypeDiscriminants::RunProcedure => templates.push((
+                "Run procedure",
+                json!({"type":"run-procedure","procedure":""}),
+            )),
+            WorkflowStepTypeDiscriminants::UpdateContext => templates.push((
+                "Update context",
+                json!({"type":"update-context","key":"","value":null}),
+            )),
+            WorkflowStepTypeDiscriminants::Wait => {
+                templates.push(("Wait", json!({"type":"wait","duration":1000})));
+            }
+            WorkflowStepTypeDiscriminants::Abort => {
+                templates.push(("Abort", json!({"type":"abort","message":""})));
+            }
+        }
+    }
+    templates
+}
+
+fn page_action_templates() -> Vec<(&'static str, Value)> {
+    PageActionDiscriminants::iter()
+        .map(|action| match action {
+            PageActionDiscriminants::Navigate => (
+                "Page action · Navigate",
+                json!({"type":"page-action","pageIndex":0,"action":{"type":"navigate","url":""}}),
+            ),
+            PageActionDiscriminants::Input => (
+                "Page action · Input",
+                json!({"type":"page-action","pageIndex":0,"action":{"type":"input","selector":"","value":""}}),
+            ),
+            PageActionDiscriminants::Click => (
+                "Page action · Click",
+                json!({"type":"page-action","pageIndex":0,"action":{"type":"click","selector":"","waitForNavigation":false}}),
+            ),
+            PageActionDiscriminants::Evaluate => (
+                "Page action · Evaluate JavaScript",
+                json!({"type":"page-action","pageIndex":0,"action":{"type":"evaluate","script":"","contextName":null}}),
+            ),
+        })
+        .collect()
+}
+
+fn system_action_templates() -> Vec<(&'static str, Value)> {
+    SystemActionDiscriminants::iter()
+        .map(|action| match action {
+            SystemActionDiscriminants::OpenUrl => (
+                "System action · Open URL",
+                json!({"type":"system-action","action":{"type":"open-url","url":""}}),
+            ),
+            SystemActionDiscriminants::Notify => (
+                "System action · Notify",
+                json!({"type":"system-action","action":{"type":"notify","message":""}}),
+            ),
+            SystemActionDiscriminants::RunCommand => (
+                "System action · Run command",
+                json!({"type":"system-action","action":{"type":"run-command","command":"","contextName":"","detached":false}}),
+            ),
+        })
+        .collect()
+}
+
+fn condition_templates() -> Vec<(&'static str, Value)> {
+    ConditionDiscriminants::iter()
+        .map(|condition| match condition {
+            ConditionDiscriminants::MatchRegex => (
+                "Condition · Match regex",
+                json!({"type":"condition","condition":{"type":"match-regex","value":"","pattern":""},"then":[],"else":[]}),
+            ),
+            ConditionDiscriminants::Truthy => (
+                "Condition · Truthy",
+                json!({"type":"condition","condition":{"type":"truthy","value":""},"then":[],"else":[]}),
+            ),
+            ConditionDiscriminants::Equal => (
+                "Condition · Equal",
+                json!({"type":"condition","condition":{"type":"equal","left":"","right":""},"then":[],"else":[]}),
+            ),
+            ConditionDiscriminants::HasElement => (
+                "Condition · Has element",
+                json!({"type":"condition","condition":{"type":"has-element","selector":""},"then":[],"else":[]}),
+            ),
+        })
+        .collect()
+}
+
+fn for_each_templates() -> Vec<(&'static str, Value)> {
+    IterationItemsDiscriminants::iter()
+        .map(|items| match items {
+            IterationItemsDiscriminants::File => (
+                "For each · file iterator",
+                json!({"type":"for-each","contextName":"item","items":{"type":"file","sourceFile":"data.json"},"order":"default","preserveContext":false,"steps":[],"onError":null}),
+            ),
+        })
+        .collect()
 }
 
 pub(crate) fn enum_choices(path: &[String]) -> Option<Vec<(&'static str, Value)>> {
     match path.last()?.as_str() {
-        "promptMode" => Some(vec![
-            ("Standard", json!("standard")),
-            ("No thinking", json!("no-thinking")),
-            ("Flash", json!("flash")),
-        ]),
-        "order" => Some(vec![
-            ("Default", json!("default")),
-            ("Reversed", json!("reversed")),
-            ("Random", json!("random")),
-        ]),
+        "promptMode" => Some(
+            PromptMode::iter()
+                .map(|mode| match mode {
+                    PromptMode::Standard => ("Standard", json!("standard")),
+                    PromptMode::NoThinking => ("No thinking", json!("no-thinking")),
+                    PromptMode::Flash => ("Flash", json!("flash")),
+                })
+                .collect(),
+        ),
+        "order" => Some(
+            IterationOrder::iter()
+                .map(|order| match order {
+                    IterationOrder::Default => ("Default", json!("default")),
+                    IterationOrder::Reversed => ("Reversed", json!("reversed")),
+                    IterationOrder::Random => ("Random", json!("random")),
+                })
+                .collect(),
+        ),
         _ => None,
     }
 }
@@ -368,7 +436,10 @@ pub(crate) fn optional_field(path: &[String], document: &Value) -> bool {
     match field.as_str() {
         "description" => path.len() == 1,
         "historyOutput" => parent.get("type").and_then(Value::as_str) == Some("agent"),
-        "contextName" => parent.get("type").and_then(Value::as_str) == Some("evaluate"),
+        "contextName" => matches!(
+            parent.get("type").and_then(Value::as_str),
+            Some("evaluate" | "run-command")
+        ),
         "onError" => parent.get("type").and_then(Value::as_str) == Some("for-each"),
         "value" => parent.get("type").and_then(Value::as_str) == Some("update-context"),
         _ => false,
@@ -466,48 +537,91 @@ pub(crate) fn field_hint(path: &[String]) -> Option<&'static str> {
     }
 }
 
+/// Variant choices for a nested enum field ("action", "condition", "items").
+///
+/// Each list is built by iterating over the corresponding discriminant enum
+/// so the compiler rejects a new variant until a choice is provided here.
 pub(crate) fn variant_templates(
     path: &[String],
     value: &Value,
 ) -> Option<Vec<(&'static str, Value)>> {
     let field = path.last()?;
     if field == "action" {
-        let parent = get_at_path(value, &path[..path.len().saturating_sub(1)])?;
-        if parent.get("type").and_then(Value::as_str) == Some("page-action") {
-            return Some(vec![
-                ("Navigate", json!({"type":"navigate","url":""})),
-                ("Input", json!({"type":"input","selector":"","value":""})),
-                (
-                    "Click",
-                    json!({"type":"click","selector":"","waitForNavigation":false}),
-                ),
-                (
-                    "Evaluate",
-                    json!({"type":"evaluate","script":"","contextName":null}),
-                ),
-            ]);
-        }
-        return Some(vec![
-            ("Notify", json!({"type":"notify","message":""})),
-            ("Open URL", json!({"type":"open-url","url":""})),
-        ]);
+        let parent_type = get_at_path(value, &path[..path.len().saturating_sub(1)])
+            .and_then(|parent| parent.get("type"))
+            .and_then(Value::as_str);
+        return match parent_type {
+            Some("page-action") => Some(page_action_variant_templates()),
+            Some("system-action") => Some(system_action_variant_templates()),
+            _ => None,
+        };
     }
     match field.as_str() {
-        "condition" => Some(vec![
-            ("Truthy", json!({"type":"truthy","value":""})),
-            ("Equal", json!({"type":"equal","left":"","right":""})),
-            (
+        "condition" => Some(condition_variant_templates()),
+        "items" => Some(iteration_items_variant_templates()),
+        _ => None,
+    }
+}
+
+fn page_action_variant_templates() -> Vec<(&'static str, Value)> {
+    PageActionDiscriminants::iter()
+        .map(|action| match action {
+            PageActionDiscriminants::Navigate => ("Navigate", json!({"type":"navigate","url":""})),
+            PageActionDiscriminants::Input => {
+                ("Input", json!({"type":"input","selector":"","value":""}))
+            }
+            PageActionDiscriminants::Click => (
+                "Click",
+                json!({"type":"click","selector":"","waitForNavigation":false}),
+            ),
+            PageActionDiscriminants::Evaluate => (
+                "Evaluate",
+                json!({"type":"evaluate","script":"","contextName":null}),
+            ),
+        })
+        .collect()
+}
+
+fn system_action_variant_templates() -> Vec<(&'static str, Value)> {
+    SystemActionDiscriminants::iter()
+        .map(|action| match action {
+            SystemActionDiscriminants::OpenUrl => ("Open URL", json!({"type":"open-url","url":""})),
+            SystemActionDiscriminants::Notify => ("Notify", json!({"type":"notify","message":""})),
+            SystemActionDiscriminants::RunCommand => (
+                "Run command",
+                json!({"type":"run-command","command":"","contextName":"","detached":false}),
+            ),
+        })
+        .collect()
+}
+
+fn condition_variant_templates() -> Vec<(&'static str, Value)> {
+    ConditionDiscriminants::iter()
+        .map(|condition| match condition {
+            ConditionDiscriminants::MatchRegex => (
                 "Match regex",
                 json!({"type":"match-regex","value":"","pattern":""}),
             ),
-            ("Has element", json!({"type":"has-element","selector":""})),
-        ]),
-        "items" => Some(vec![(
-            "File iterator",
-            json!({"type":"file","sourceFile":"data.json"}),
-        )]),
-        _ => None,
-    }
+            ConditionDiscriminants::Truthy => ("Truthy", json!({"type":"truthy","value":""})),
+            ConditionDiscriminants::Equal => {
+                ("Equal", json!({"type":"equal","left":"","right":""}))
+            }
+            ConditionDiscriminants::HasElement => {
+                ("Has element", json!({"type":"has-element","selector":""}))
+            }
+        })
+        .collect()
+}
+
+fn iteration_items_variant_templates() -> Vec<(&'static str, Value)> {
+    IterationItemsDiscriminants::iter()
+        .map(|items| match items {
+            IterationItemsDiscriminants::File => (
+                "File iterator",
+                json!({"type":"file","sourceFile":"data.json"}),
+            ),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -515,11 +629,14 @@ mod tests {
     use crate::tree::TreeRow;
 
     use super::{
-        append_at_path, external_file_rows, flatten_collapsed, get_at_path,
-        move_array_item_at_path, remove_array_item_at_path,
+        ConditionDiscriminants, IterationItemsDiscriminants, PageActionDiscriminants,
+        SystemActionDiscriminants, WorkflowStepTypeDiscriminants, append_at_path,
+        external_file_rows, flatten_collapsed, get_at_path, move_array_item_at_path,
+        remove_array_item_at_path, step_templates, variant_templates,
     };
-    use serde_json::json;
+    use serde_json::{Value, json};
     use std::{collections::HashSet, path::PathBuf};
+    use strum::IntoEnumIterator;
 
     fn flatten(value: &serde_json::Value) -> Vec<TreeRow> {
         flatten_collapsed(value, &HashSet::new())
@@ -634,5 +751,160 @@ mod tests {
         );
         assert_eq!(rows[1].prefix, "  ├─ ");
         assert_eq!(rows[4].prefix, "     └─ ");
+    }
+
+    // The matches below are intentionally exhaustive: adding a variant to any
+    // of the workflow enum types breaks compilation until the templates and
+    // these expectations are updated as well.
+
+    fn step_type_names() -> Vec<&'static str> {
+        WorkflowStepTypeDiscriminants::iter()
+            .map(|step| match step {
+                WorkflowStepTypeDiscriminants::PageAction => "page-action",
+                WorkflowStepTypeDiscriminants::Agent => "agent",
+                WorkflowStepTypeDiscriminants::SystemAction => "system-action",
+                WorkflowStepTypeDiscriminants::Condition => "condition",
+                WorkflowStepTypeDiscriminants::ForEach => "for-each",
+                WorkflowStepTypeDiscriminants::RunProcedure => "run-procedure",
+                WorkflowStepTypeDiscriminants::UpdateContext => "update-context",
+                WorkflowStepTypeDiscriminants::Wait => "wait",
+                WorkflowStepTypeDiscriminants::Abort => "abort",
+            })
+            .collect()
+    }
+
+    fn page_action_type_names() -> Vec<&'static str> {
+        PageActionDiscriminants::iter()
+            .map(|action| match action {
+                PageActionDiscriminants::Navigate => "navigate",
+                PageActionDiscriminants::Input => "input",
+                PageActionDiscriminants::Click => "click",
+                PageActionDiscriminants::Evaluate => "evaluate",
+            })
+            .collect()
+    }
+
+    fn system_action_type_names() -> Vec<&'static str> {
+        SystemActionDiscriminants::iter()
+            .map(|action| match action {
+                SystemActionDiscriminants::OpenUrl => "open-url",
+                SystemActionDiscriminants::Notify => "notify",
+                SystemActionDiscriminants::RunCommand => "run-command",
+            })
+            .collect()
+    }
+
+    fn condition_type_names() -> Vec<&'static str> {
+        ConditionDiscriminants::iter()
+            .map(|condition| match condition {
+                ConditionDiscriminants::MatchRegex => "match-regex",
+                ConditionDiscriminants::Truthy => "truthy",
+                ConditionDiscriminants::Equal => "equal",
+                ConditionDiscriminants::HasElement => "has-element",
+            })
+            .collect()
+    }
+
+    fn iteration_items_type_names() -> Vec<&'static str> {
+        IterationItemsDiscriminants::iter()
+            .map(|items| match items {
+                IterationItemsDiscriminants::File => "file",
+            })
+            .collect()
+    }
+
+    #[test]
+    fn step_templates_cover_every_step_and_nested_variant() {
+        let templates = step_templates();
+        let nested_types = [
+            page_action_type_names(),
+            system_action_type_names(),
+            condition_type_names(),
+            iteration_items_type_names(),
+        ];
+
+        for step_type in step_type_names() {
+            assert!(
+                templates.iter().any(|(_, template)| {
+                    template.get("type").and_then(Value::as_str) == Some(step_type)
+                }),
+                "Missing step template for {step_type}"
+            );
+        }
+        for nested_types in &nested_types {
+            for nested_type in nested_types {
+                assert!(
+                    templates.iter().any(|(_, template)| {
+                        template
+                            .get("action")
+                            .or_else(|| template.get("condition"))
+                            .or_else(|| template.get("items"))
+                            .and_then(|nested| nested.get("type"))
+                            .and_then(Value::as_str)
+                            == Some(nested_type)
+                    }),
+                    "Missing template for nested type {nested_type}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn variant_templates_cover_every_nested_variant() {
+        let document = json!({
+            "steps": [
+                {"type":"page-action","pageIndex":0,"action":{"type":"navigate","url":""}},
+                {"type":"system-action","action":{"type":"notify","message":""}},
+                {"type":"condition","condition":{"type":"truthy","value":""},"then":[],"else":[]},
+                {"type":"for-each","contextName":"item","items":{"type":"file","sourceFile":"data.json"},"order":"default","preserveContext":false,"steps":[],"onError":null}
+            ]
+        });
+
+        assert_template_types(
+            variant_templates(&["steps".into(), "0".into(), "action".into()], &document).as_ref(),
+            &page_action_type_names(),
+            "page-action action",
+        );
+        assert_template_types(
+            variant_templates(&["steps".into(), "1".into(), "action".into()], &document).as_ref(),
+            &system_action_type_names(),
+            "system-action action",
+        );
+        assert_template_types(
+            variant_templates(&["steps".into(), "2".into(), "condition".into()], &document)
+                .as_ref(),
+            &condition_type_names(),
+            "condition",
+        );
+        assert_template_types(
+            variant_templates(&["steps".into(), "3".into(), "items".into()], &document).as_ref(),
+            &iteration_items_type_names(),
+            "items",
+        );
+    }
+
+    fn assert_template_types(
+        templates: Option<&Vec<(&'static str, Value)>>,
+        expected_types: &[&'static str],
+        field: &str,
+    ) {
+        assert!(
+            templates.is_some(),
+            "No variant templates offered for {field}"
+        );
+        let Some(templates) = templates else {
+            return;
+        };
+        let offered_types: Vec<&str> = templates
+            .iter()
+            .filter_map(|(_, template)| template.get("type").and_then(Value::as_str))
+            .collect();
+        for expected in expected_types {
+            assert!(
+                offered_types.contains(expected),
+                "Missing {field} template for {expected}"
+            );
+        }
+        assert_eq!(offered_types.len(), templates.len());
     }
 }

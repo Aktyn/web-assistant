@@ -64,7 +64,7 @@ pub struct FileIterator {
     pub source_file: PathBuf,
 }
 
-#[derive(Debug, Deserialize, Serialize, Clone, Default)]
+#[derive(Debug, Deserialize, Serialize, Clone, Default, EnumIter)]
 #[serde(rename_all = "lowercase")]
 pub enum IterationOrder {
     #[default]

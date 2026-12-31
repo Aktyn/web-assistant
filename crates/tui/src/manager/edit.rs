@@ -164,7 +164,7 @@ impl App {
         if row.path.last().is_some_and(|field| field == "type") {
             let target_path = &row.path[..row.path.len() - 1];
             let choices = if tree::is_step_item(target_path) {
-                Some(tree::step_templates().into())
+                Some(tree::step_templates())
             } else {
                 tree::variant_templates(target_path, &document)
             };
@@ -255,7 +255,7 @@ impl App {
             Value::Array(_) if tree::is_step_list(&row.path) => {
                 self.dialog = Some(Dialog::ChooseTemplate {
                     title: "Add workflow step".to_string(),
-                    templates: tree::step_templates().into(),
+                    templates: tree::step_templates(),
                     selected: 0,
                     commit: TemplateCommit::AppendStep(row.path.clone()),
                 });
@@ -290,7 +290,7 @@ impl App {
             &row.path
         };
         let templates = tree::variant_templates(target_path, &document)
-            .or_else(|| tree::is_step_item(target_path).then(|| tree::step_templates().into()));
+            .or_else(|| tree::is_step_item(target_path).then(tree::step_templates));
         let Some(templates) = templates else {
             self.set_status("Select an action, condition, or items field to change its variant.");
             return;

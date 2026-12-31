@@ -114,6 +114,9 @@ mod tests {
             SystemAction::OpenUrl(other) => {
                 return Err(anyhow::anyhow!("Expected Notify, got {other:?}"));
             }
+            SystemAction::RunCommand(other) => {
+                return Err(anyhow::anyhow!("Expected Notify, got {other:?}"));
+            }
         }
         Ok(())
     }
