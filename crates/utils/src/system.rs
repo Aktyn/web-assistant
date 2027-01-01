@@ -61,8 +61,8 @@ pub fn run_system_command_detached(command: &str) -> Result<Child> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_open_file_with_nonexistent_path_succeeds_spawn() {
+    #[tokio::test]
+    async fn test_open_file_with_nonexistent_path_succeeds_spawn() {
         // run_open_command spawns the process; even for nonexistent files,
         // xdg-open spawns successfully (it prints an error to stderr and exits non-zero).
         let result = run_open_command("/tmp/does_not_exist_for_testing_xyz");
@@ -82,14 +82,14 @@ mod tests {
         }
     }
 
-    #[test]
-    fn test_run_open_command_valid_url_spawns() {
+    #[tokio::test]
+    async fn test_run_open_command_valid_url_spawns() {
         let result = run_open_command("https://example.com");
         assert!(result.is_ok(), "should spawn successfully on valid URL");
     }
 
-    #[test]
-    fn test_run_open_command_path_with_spaces() {
+    #[tokio::test]
+    async fn test_run_open_command_path_with_spaces() {
         let result = run_open_command("/tmp/file with spaces.txt");
         assert!(result.is_ok(), "should spawn even with spaces in path");
     }
