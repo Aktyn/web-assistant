@@ -308,6 +308,17 @@ fn example_system_action(
                 },
             )
         }
+        workflow_step::system_action::SystemActionDiscriminants::RestRequest => {
+            workflow_step::SystemAction::RestRequest(
+                workflow_step::system_action::RestRequestAction {
+                    url: WorkflowString::from("https://example.com"),
+                    method: workflow_step::system_action::RestRequestMethod::POST,
+                    headers: std::collections::HashMap::new(),
+                    body: Some(WorkflowString::from("example text body")),
+                    context_name: Some(String::from("restResponse")),
+                },
+            )
+        }
     }
 }
 

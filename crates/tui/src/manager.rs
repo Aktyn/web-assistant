@@ -337,7 +337,9 @@ async fn run(terminal: &mut DefaultTerminal, mut app: App) -> Result<()> {
 mod tests {
     use super::*;
     use crate::common::normalize_path;
-    use crate::manager::dialog::{ConfirmAction, Dialog, TextCommit, TextInputKind};
+    use crate::manager::dialog::{
+        ConfirmAction, Dialog, TemplateCommit, TextCommit, TextInputKind,
+    };
     use crate::manager::editor::{OpenFile, TextArea};
     use anyhow::Context;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -672,6 +674,287 @@ mod tests {
                 .as_ref()
                 .and_then(|document| document["steps"][0]["promptMode"].as_str()),
             Some("no-thinking")
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn editing_headers_opens_a_json_text_dialog() -> Result<()> {
+        let mut app = test_app();
+        app.workflows[0]
+            .document
+            .as_mut()
+            .context("Draft document")?["steps"] = serde_json::json!([{"type":"system-action","action":{"type":"rest-request","url":"","method":"GET","headers":{"Content-Type":"application/json"},"body":"","contextName":""}}]);
+        select_field(&mut app, &["steps", "0", "action", "headers"])?;
+        app.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE))
+            .await?;
+
+        let Some(Dialog::Text { editor, commit, .. }) = &app.dialog else {
+            anyhow::bail!("Headers should open a text dialog");
+        };
+        assert!(editor.value().contains("Content-Type"));
+        let TextCommit::EditNode(target) = commit else {
+            anyhow::bail!("Headers should commit as an edit node");
+        };
+        assert_eq!(
+            target,
+            &vec![
+                "steps".to_string(),
+                "0".to_string(),
+                "action".to_string(),
+                "headers".to_string()
+            ]
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn committing_headers_json_updates_the_field() -> Result<()> {
+        let mut app = test_app();
+        app.workflows[0]
+            .document
+            .as_mut()
+            .context("Draft document")?["steps"] = serde_json::json!([{"type":"system-action","action":{"type":"rest-request","url":"","method":"GET","headers":{},"body":"","contextName":""}}]);
+        let headers_path = vec![
+            "steps".to_string(),
+            "0".to_string(),
+            "action".to_string(),
+            "headers".to_string(),
+        ];
+        app.commit_text(
+            TextCommit::EditNode(headers_path.clone()),
+            r#"{"Content-Type":"application/json","Authorization":"Bearer abc"}"#.to_string(),
+        )
+        .await?;
+
+        assert_eq!(
+            app.workflows[0]
+                .document
+                .as_ref()
+                .and_then(|document| document["steps"][0]["action"]["headers"].as_object())
+                .and_then(|object| object.get("Content-Type"))
+                .and_then(serde_json::Value::as_str),
+            Some("application/json")
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn clearing_headers_json_resets_the_field_to_an_empty_object() -> Result<()> {
+        let mut app = test_app();
+        app.workflows[0]
+            .document
+            .as_mut()
+            .context("Draft document")?["steps"] = serde_json::json!([{"type":"system-action","action":{"type":"rest-request","url":"","method":"GET","headers":{"Old":"value"},"body":"","contextName":""}}]);
+        let headers_path = vec![
+            "steps".to_string(),
+            "0".to_string(),
+            "action".to_string(),
+            "headers".to_string(),
+        ];
+        app.commit_text(TextCommit::EditNode(headers_path.clone()), "  ".to_string())
+            .await?;
+
+        assert_eq!(
+            app.workflows[0]
+                .document
+                .as_ref()
+                .and_then(|document| document["steps"][0]["action"]["headers"].as_object())
+                .map(serde_json::Map::len),
+            Some(0)
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn committing_invalid_headers_json_is_rejected() -> Result<()> {
+        let mut app = test_app();
+        app.workflows[0]
+            .document
+            .as_mut()
+            .context("Draft document")?["steps"] = serde_json::json!([{"type":"system-action","action":{"type":"rest-request","url":"","method":"GET","headers":{"Existing":"value"},"body":"","contextName":""}}]);
+        let headers_path = vec![
+            "steps".to_string(),
+            "0".to_string(),
+            "action".to_string(),
+            "headers".to_string(),
+        ];
+        let error = app
+            .commit_text(
+                TextCommit::EditNode(headers_path.clone()),
+                "not json".to_string(),
+            )
+            .await
+            .err()
+            .context("Invalid JSON should be rejected")?;
+        assert!(error.to_string().contains("valid JSON"));
+        assert_eq!(
+            app.workflows[0]
+                .document
+                .as_ref()
+                .and_then(|document| document["steps"][0]["action"]["headers"].as_object())
+                .map(serde_json::Map::len),
+            Some(1)
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn committing_headers_with_non_string_values_is_rejected() -> Result<()> {
+        let mut app = test_app();
+        app.workflows[0]
+            .document
+            .as_mut()
+            .context("Draft document")?["steps"] = serde_json::json!([{"type":"system-action","action":{"type":"rest-request","url":"","method":"GET","headers":{},"body":"","contextName":""}}]);
+        let headers_path = vec![
+            "steps".to_string(),
+            "0".to_string(),
+            "action".to_string(),
+            "headers".to_string(),
+        ];
+        let error = app
+            .commit_text(
+                TextCommit::EditNode(headers_path.clone()),
+                r#"{"Content-Length":5}"#.to_string(),
+            )
+            .await
+            .err()
+            .context("Non-string header value should be rejected")?;
+        assert!(error.to_string().contains("strings"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn editing_method_opens_a_select_dialog_preselecting_the_value() -> Result<()> {
+        let mut app = test_app();
+        app.workflows[0]
+            .document
+            .as_mut()
+            .context("Draft document")?["steps"] = serde_json::json!([{"type":"system-action","action":{"type":"rest-request","url":"","method":"POST","headers":{},"body":"","contextName":""}}]);
+        select_field(&mut app, &["steps", "0", "action", "method"])?;
+        app.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE))
+            .await?;
+
+        let Some(Dialog::ChooseTemplate {
+            templates,
+            selected,
+            commit,
+            ..
+        }) = &app.dialog
+        else {
+            anyhow::bail!("Method should open a select dialog");
+        };
+        assert_eq!(templates.len(), 5);
+        assert_eq!(
+            *selected, 2,
+            "POST should preselect its choice case-insensitively"
+        );
+        let TemplateCommit::SetField(target) = commit else {
+            anyhow::bail!("Method should commit as SetField");
+        };
+        assert_eq!(
+            target,
+            &vec![
+                "steps".to_string(),
+                "0".to_string(),
+                "action".to_string(),
+                "method".to_string()
+            ]
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn committing_method_choice_writes_the_selected_value() -> Result<()> {
+        let mut app = test_app();
+        app.workflows[0]
+            .document
+            .as_mut()
+            .context("Draft document")?["steps"] = serde_json::json!([{"type":"system-action","action":{"type":"rest-request","url":"","method":"GET","headers":{},"body":"","contextName":""}}]);
+        let method_path = vec![
+            "steps".to_string(),
+            "0".to_string(),
+            "action".to_string(),
+            "method".to_string(),
+        ];
+        app.commit_template(
+            TemplateCommit::SetField(method_path.clone()),
+            serde_json::json!("put"),
+        )?;
+        assert_eq!(
+            app.workflows[0]
+                .document
+                .as_ref()
+                .and_then(|document| document["steps"][0]["action"]["method"].as_str()),
+            Some("put")
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn adding_a_key_value_pair_to_headers() -> Result<()> {
+        let mut app = test_app();
+        app.workflows[0]
+            .document
+            .as_mut()
+            .context("Draft document")?["steps"] = serde_json::json!([{"type":"system-action","action":{"type":"rest-request","url":"","method":"GET","headers":{},"body":"","contextName":""}}]);
+        select_field(&mut app, &["steps", "0", "action", "headers"])?;
+        app.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE))
+            .await?;
+
+        let Some(Dialog::Text { commit, .. }) = &app.dialog else {
+            anyhow::bail!("Add action should open a text dialog");
+        };
+        let headers_path = match commit {
+            TextCommit::AddKeyValue(path) => path.clone(),
+            _ => anyhow::bail!("Add action should commit as AddKeyValue"),
+        };
+        app.commit_text(
+            TextCommit::AddKeyValue(headers_path.clone()),
+            "Content-Type=application/json".to_string(),
+        )
+        .await?;
+        assert_eq!(
+            app.workflows[0]
+                .document
+                .as_ref()
+                .and_then(|document| document["steps"][0]["action"]["headers"].as_object())
+                .and_then(|object| object.get("Content-Type"))
+                .and_then(serde_json::Value::as_str),
+            Some("application/json")
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn adding_a_malformed_key_value_pair_is_rejected() -> Result<()> {
+        let mut app = test_app();
+        app.workflows[0]
+            .document
+            .as_mut()
+            .context("Draft document")?["steps"] = serde_json::json!([{"type":"system-action","action":{"type":"rest-request","url":"","method":"GET","headers":{"Existing":"value"},"body":"","contextName":""}}]);
+        let headers_path = vec![
+            "steps".to_string(),
+            "0".to_string(),
+            "action".to_string(),
+            "headers".to_string(),
+        ];
+        let error = app
+            .commit_text(
+                TextCommit::AddKeyValue(headers_path.clone()),
+                "missing-separator".to_string(),
+            )
+            .await
+            .err()
+            .context("A key-value pair without '=' should be rejected")?;
+        assert!(error.to_string().contains("separated by '='"));
+        assert_eq!(
+            app.workflows[0]
+                .document
+                .as_ref()
+                .and_then(|document| document["steps"][0]["action"]["headers"].as_object())
+                .map(serde_json::Map::len),
+            Some(1)
         );
         Ok(())
     }

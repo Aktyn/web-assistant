@@ -109,6 +109,7 @@ impl App {
                 .filter(|value| value.is_number())
                 .map_or(TextInputKind::Text, |_| TextInputKind::Number),
             TextCommit::NewProcedure(_)
+            | TextCommit::AddKeyValue(_)
             | TextCommit::NewFile
             | TextCommit::ConfigField(_)
             | TextCommit::ConfigDocument => TextInputKind::Text,
@@ -140,10 +141,7 @@ impl App {
             return;
         };
         if let Some(choices) = tree::enum_choices(&row.path) {
-            let selected = choices
-                .iter()
-                .position(|(_, choice)| choice == value)
-                .unwrap_or(0);
+            let selected = json_choice_selected(&choices, value);
             self.dialog = Some(Dialog::ChooseTemplate {
                 title: format!("Choose {}", row.label),
                 templates: choices,
@@ -186,6 +184,16 @@ impl App {
         if value.is_null() && row.path.last().is_some_and(|field| field == "onError") {
             self.set_status(
                 "Optional recovery steps: use a to enable the list or d to keep it null.",
+            );
+            return;
+        }
+        if value.is_object() && tree::json_object_field(&row.path) {
+            let content = serde_json::to_string(value).unwrap_or_else(|_| "{}".to_string());
+            let hint = tree::field_hint(&row.path).unwrap_or("Edit the JSON value.");
+            self.show_text_dialog(
+                &format!("Edit {} (JSON) · {hint}", row.label),
+                &content,
+                TextCommit::EditNode(row.path.clone()),
             );
             return;
         }
@@ -267,6 +275,13 @@ impl App {
                     TextCommit::NewProcedure(row.path.clone()),
                 );
             }
+            Value::Object(_) if tree::json_object_field(&row.path) => {
+                self.show_text_dialog(
+                    &format!("Add pair to {} · enter key=value", row.label),
+                    "",
+                    TextCommit::AddKeyValue(row.path.clone()),
+                );
+            }
             Value::Object(_) => self.set_status(
                 "Object shape is fixed. Select a child field to edit it; use t only for variants.",
             ),
@@ -310,6 +325,7 @@ impl App {
         match commit {
             TextCommit::EditNode(path) => self.commit_node(&path, &content)?,
             TextCommit::NewProcedure(path) => self.create_procedure(&path, &content)?,
+            TextCommit::AddKeyValue(path) => self.add_key_value(&path, &content)?,
             TextCommit::NewFile => self.create_file(&content).await?,
             TextCommit::ConfigField(path) => self.commit_config_field(&path, &content)?,
             TextCommit::ConfigDocument => self.save_manual_config(&content).await?,
@@ -326,7 +342,11 @@ impl App {
             .as_ref()
             .context("Workflow has no valid data")?;
         let current = tree::get_at_path(current, path).context("Field no longer exists")?;
-        let updated = parse_value_for_type(content, current)?;
+        let updated = if tree::json_object_field(path) {
+            parse_json_object_field(content)?
+        } else {
+            parse_value_for_type(content, current)?
+        };
         self.remember_workflow();
         let entry = self
             .workflows
@@ -339,6 +359,34 @@ impl App {
         *tree::get_mut_at_path(document, path).context("Field no longer exists")? = updated;
         refresh_validation(entry);
         self.set_status("Field updated. Save to persist the workflow.");
+        self.workflow_editing = true;
+        Ok(())
+    }
+
+    /// Adds a `key=value` pair to a JSON object field (e.g. request headers).
+    fn add_key_value(&mut self, path: &[String], content: &str) -> Result<()> {
+        let (key, value) = content
+            .split_once('=')
+            .map(|(key, value)| (key.trim().to_string(), value.to_string()))
+            .context("Enter a key and value separated by '='")?;
+        if key.is_empty() {
+            bail!("Key cannot be empty; enter key=value");
+        }
+        self.remember_workflow();
+        let entry = self
+            .workflows
+            .get_mut(self.workflow_selected)
+            .context("No workflow is selected")?;
+        let document = entry
+            .document
+            .as_mut()
+            .context("Workflow has no valid data")?;
+        let object = tree::get_mut_at_path(document, path)
+            .and_then(Value::as_object_mut)
+            .context("Selected field is no longer an object")?;
+        object.insert(key, Value::String(value));
+        refresh_validation(entry);
+        self.set_status("Key-value pair added. Save to persist the workflow.");
         self.workflow_editing = true;
         Ok(())
     }
@@ -566,6 +614,40 @@ fn parse_value_for_type(content: &str, current: &Value) -> Result<Value> {
         Value::Array(_) | Value::Object(_) => {
             bail!("Structured values must be edited with the workflow controls")
         }
+    }
+}
+
+fn parse_json_object_field(content: &str) -> Result<Value> {
+    let trimmed = content.trim();
+    let value: Value = if trimmed.is_empty() {
+        Value::Object(serde_json::Map::new())
+    } else {
+        serde_json::from_str(trimmed).context("Enter valid JSON for this field")?
+    };
+    let Value::Object(object) = &value else {
+        bail!("This field expects a JSON object of string key/value pairs");
+    };
+    if !object.values().all(serde_json::Value::is_string) {
+        bail!("Header values must be strings");
+    }
+    Ok(value)
+}
+
+/// Index of the enum choice matching the current value, so the dialog
+/// pre-selects the right option.
+fn json_choice_selected(choices: &[(&'static str, Value)], value: &Value) -> usize {
+    choices
+        .iter()
+        .position(|(_, choice)| json_choice_matches(choice, value))
+        .unwrap_or(0)
+}
+
+/// Match a stored enum value to a choice, case-insensitively for strings, so
+/// values written with an alias casing (e.g. `"GET"`) still select correctly.
+fn json_choice_matches(choice: &Value, value: &Value) -> bool {
+    match (choice, value) {
+        (Value::String(choice), Value::String(value)) => choice.eq_ignore_ascii_case(value),
+        _ => choice == value,
     }
 }
 

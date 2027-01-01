@@ -10,7 +10,7 @@ use workflow::workflow_data::step::{
     condition::ConditionDiscriminants,
     iteration::{IterationItemsDiscriminants, IterationOrder},
     page_action::PageActionDiscriminants,
-    system_action::SystemActionDiscriminants,
+    system_action::{RestRequestMethod, SystemActionDiscriminants},
 };
 
 #[derive(Debug, Clone)]
@@ -364,6 +364,10 @@ fn system_action_templates() -> Vec<(&'static str, Value)> {
                 "System action · Run command",
                 json!({"type":"system-action","action":{"type":"run-command","command":"","contextName":"","detached":false}}),
             ),
+            SystemActionDiscriminants::RestRequest => (
+                "System action · REST request",
+                json!({"type":"system-action","action":{"type":"rest-request","url":"","method":"GET","headers":{},"body":"","contextName":""}}),
+            ),
         })
         .collect()
 }
@@ -419,6 +423,17 @@ pub(crate) fn enum_choices(path: &[String]) -> Option<Vec<(&'static str, Value)>
                     IterationOrder::Default => ("Default", json!("default")),
                     IterationOrder::Reversed => ("Reversed", json!("reversed")),
                     IterationOrder::Random => ("Random", json!("random")),
+                })
+                .collect(),
+        ),
+        "method" => Some(
+            RestRequestMethod::iter()
+                .map(|method| match method {
+                    RestRequestMethod::GET => ("GET", json!("get")),
+                    RestRequestMethod::DELETE => ("DELETE", json!("delete")),
+                    RestRequestMethod::POST => ("POST", json!("post")),
+                    RestRequestMethod::PUT => ("PUT", json!("put")),
+                    RestRequestMethod::PATCH => ("PATCH", json!("patch")),
                 })
                 .collect(),
         ),
@@ -515,6 +530,12 @@ fn array_item_location(path: &[String], document: &Value) -> Option<(Vec<String>
     location
 }
 
+/// Free-form key/value maps that are edited as raw JSON rather than through
+/// the interactive field controls.
+pub(crate) fn json_object_field(path: &[String]) -> bool {
+    path.last().is_some_and(|field| field == "headers")
+}
+
 pub(crate) fn field_hint(path: &[String]) -> Option<&'static str> {
     match path.last()?.as_str() {
         "networkConnectionTimeout" => {
@@ -533,6 +554,7 @@ pub(crate) fn field_hint(path: &[String]) -> Option<&'static str> {
         "order" => Some("Order for processing file entries."),
         "description" => Some("Optional workflow description; leave empty to set it to null."),
         "value" => Some("Value to assign; leave empty to set it to null."),
+        "headers" => Some("JSON object of header name/value pairs; leave empty for none."),
         _ => None,
     }
 }
@@ -591,6 +613,10 @@ fn system_action_variant_templates() -> Vec<(&'static str, Value)> {
                 "Run command",
                 json!({"type":"run-command","command":"","contextName":"","detached":false}),
             ),
+            SystemActionDiscriminants::RestRequest => (
+                "REST request",
+                json!({"type":"rest-request","url":"","method":"GET","headers":{},"body":"","contextName":""}),
+            ),
         })
         .collect()
 }
@@ -630,9 +656,9 @@ mod tests {
 
     use super::{
         ConditionDiscriminants, IterationItemsDiscriminants, PageActionDiscriminants,
-        SystemActionDiscriminants, WorkflowStepTypeDiscriminants, append_at_path,
-        external_file_rows, flatten_collapsed, get_at_path, move_array_item_at_path,
-        remove_array_item_at_path, step_templates, variant_templates,
+        SystemActionDiscriminants, WorkflowStepTypeDiscriminants, append_at_path, enum_choices,
+        external_file_rows, field_hint, flatten_collapsed, get_at_path, json_object_field,
+        move_array_item_at_path, remove_array_item_at_path, step_templates, variant_templates,
     };
     use serde_json::{Value, json};
     use std::{collections::HashSet, path::PathBuf};
@@ -753,6 +779,63 @@ mod tests {
         assert_eq!(rows[4].prefix, "     └─ ");
     }
 
+    #[test]
+    fn method_field_offers_all_http_methods_as_choices() -> anyhow::Result<()> {
+        let path = vec![
+            "steps".to_string(),
+            "0".to_string(),
+            "action".to_string(),
+            "method".to_string(),
+        ];
+        let Some(choices) = enum_choices(&path) else {
+            anyhow::bail!("Method should offer enum choices");
+        };
+        assert_eq!(
+            choices,
+            vec![
+                ("GET", json!("get")),
+                ("DELETE", json!("delete")),
+                ("POST", json!("post")),
+                ("PUT", json!("put")),
+                ("PATCH", json!("patch"))
+            ]
+        );
+        let url_path = vec![
+            "steps".to_string(),
+            "0".to_string(),
+            "action".to_string(),
+            "url".to_string(),
+        ];
+        assert!(enum_choices(&url_path).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn json_object_field_flags_only_the_headers_map() {
+        assert!(json_object_field(&[
+            "steps".into(),
+            "0".into(),
+            "action".into(),
+            "headers".into()
+        ]));
+        assert!(!json_object_field(&["steps".into(), "0".into()]));
+        assert!(!json_object_field(&[
+            "steps".into(),
+            "0".into(),
+            "action".into(),
+            "url".into()
+        ]));
+        assert!(
+            field_hint(&[
+                "steps".into(),
+                "0".into(),
+                "action".into(),
+                "headers".into()
+            ])
+            .is_some()
+        );
+    }
+
     // The matches below are intentionally exhaustive: adding a variant to any
     // of the workflow enum types breaks compilation until the templates and
     // these expectations are updated as well.
@@ -790,6 +873,7 @@ mod tests {
                 SystemActionDiscriminants::OpenUrl => "open-url",
                 SystemActionDiscriminants::Notify => "notify",
                 SystemActionDiscriminants::RunCommand => "run-command",
+                SystemActionDiscriminants::RestRequest => "rest-request",
             })
             .collect()
     }

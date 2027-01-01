@@ -1,4 +1,5 @@
 use anyhow::Result;
+use utils::network;
 
 use super::context;
 use super::step;
@@ -52,9 +53,66 @@ impl super::RunningWorkflow {
                     }
                 }
             }
+            step::SystemAction::RestRequest(rest_request_action) => {
+                let url = rest_request_action.url.parse(self).await?;
+
+                let method = rest_request_action.method.to_network_method();
+                logger.info(&format!("Sending {method} request to {url}"));
+
+                let body = if rest_request_action.method.sends_body()
+                    && let Some(ref request_body) = rest_request_action.body
+                {
+                    Some(request_body.parse(self).await?)
+                } else {
+                    None
+                };
+
+                let result = network::send_rest_request(
+                    method,
+                    url,
+                    &rest_request_action.headers,
+                    body.as_deref(),
+                )
+                .await?;
+
+                if let Some(context_name) = &rest_request_action.context_name {
+                    let basic_context_item = Box::new(context::BasicContextItem::new(
+                        serde_json::Value::String(result),
+                    ));
+                    self.context
+                        .lock()
+                        .await
+                        .set_item(context_name, basic_context_item);
+                }
+            }
         }
 
         Ok(())
+    }
+}
+
+impl step::system_action::RestRequestMethod {
+    /// Maps the REST method to its `reqwest` equivalent
+    fn to_network_method(&self) -> network::Method {
+        use step::system_action::RestRequestMethod;
+
+        match self {
+            RestRequestMethod::GET => network::Method::GET,
+            RestRequestMethod::DELETE => network::Method::DELETE,
+            RestRequestMethod::POST => network::Method::POST,
+            RestRequestMethod::PUT => network::Method::PUT,
+            RestRequestMethod::PATCH => network::Method::PATCH,
+        }
+    }
+
+    /// Whether this method carries a request body
+    fn sends_body(&self) -> bool {
+        use step::system_action::RestRequestMethod;
+
+        matches!(
+            self,
+            RestRequestMethod::POST | RestRequestMethod::PUT | RestRequestMethod::PATCH
+        )
     }
 }
 

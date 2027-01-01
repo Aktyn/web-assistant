@@ -1,6 +1,6 @@
 use documented::{Documented, DocumentedFields};
 use serde::{Deserialize, Serialize};
-use strum::{EnumDiscriminants, EnumIter};
+use strum::{Display, EnumDiscriminants, EnumIter};
 
 use super::WorkflowString;
 
@@ -25,7 +25,8 @@ pub enum SystemAction {
     Notify(NotifyAction),
     #[serde(alias = "run-command", rename = "run-command")]
     RunCommand(RunCommandAction),
-    //TODO: REST API calls
+    #[serde(alias = "rest-request", rename = "rest-request")]
+    RestRequest(RestRequestAction),
 }
 
 /// `NotifyAction` - sends system notification
@@ -72,6 +73,45 @@ pub struct RunCommandAction {
     pub detached: Option<bool>,
 }
 
+#[derive(Debug, Display, Deserialize, Serialize, Clone, EnumIter, EnumDiscriminants)]
+#[strum_discriminants(derive(EnumIter))]
+#[serde(rename_all = "lowercase")]
+pub enum RestRequestMethod {
+    #[serde(alias = "GET", rename = "get")]
+    GET,
+    #[serde(alias = "DELETE", rename = "delete")]
+    DELETE,
+    #[serde(alias = "POST", rename = "post")]
+    POST,
+    #[serde(alias = "PUT", rename = "put")]
+    PUT,
+    #[serde(alias = "PATCH", rename = "patch")]
+    PATCH,
+}
+
+/// `RestRequestAction` - sends a REST request
+#[derive(Debug, Deserialize, Serialize, Clone, DocumentedFields, Documented)]
+#[documented_fields(default = "Missing documentation", rename_all = "camelCase")]
+pub struct RestRequestAction {
+    /// URL to send the request to
+    pub url: WorkflowString,
+
+    /// Method to use for the request (GET, DELETE, POST, PUT, PATCH)
+    pub method: RestRequestMethod,
+
+    #[serde(default)]
+    pub headers: std::collections::HashMap<String, String>,
+
+    /// Used for POST, PUT and PATCH requests
+    pub body: Option<WorkflowString>,
+
+    /// Upserts context with the value returned from the request
+    /// Request value is serialized as text
+    /// If not provided, the context will not be created/updated
+    #[serde(default, alias = "contextName", rename = "contextName")]
+    pub context_name: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,6 +155,9 @@ mod tests {
                 return Err(anyhow::anyhow!("Expected Notify, got {other:?}"));
             }
             SystemAction::RunCommand(other) => {
+                return Err(anyhow::anyhow!("Expected Notify, got {other:?}"));
+            }
+            SystemAction::RestRequest(other) => {
                 return Err(anyhow::anyhow!("Expected Notify, got {other:?}"));
             }
         }

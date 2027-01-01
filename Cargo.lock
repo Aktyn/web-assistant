@@ -3870,6 +3870,7 @@ version = "0.2.6"
 dependencies = [
  "anyhow",
  "log",
+ "reqwest",
  "scopeguard",
  "serde",
  "serde_json",

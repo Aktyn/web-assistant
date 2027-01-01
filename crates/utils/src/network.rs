@@ -1,3 +1,4 @@
+use reqwest::IntoUrl;
 use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::net::TcpStream;
@@ -24,4 +25,27 @@ pub async fn check_network_connection(timeout_sec: u16) -> anyhow::Result<bool> 
             ))
         }
     }
+}
+
+pub use reqwest::Method;
+
+pub async fn send_rest_request<U: IntoUrl, H: std::hash::BuildHasher>(
+    method: reqwest::Method,
+    url: U,
+    headers: &std::collections::HashMap<String, String, H>,
+    body: Option<&str>,
+) -> anyhow::Result<String> {
+    let client = reqwest::Client::new();
+
+    let mut request = client.request(method, url);
+    for (key, value) in headers {
+        request = request.header(key, value);
+    }
+
+    if let Some(body) = body {
+        request = request.body(body.to_string());
+    }
+
+    let response = request.send().await?.error_for_status()?.text().await?;
+    Ok(response)
 }

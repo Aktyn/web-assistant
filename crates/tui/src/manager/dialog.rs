@@ -24,6 +24,7 @@ pub(crate) enum Dialog {
 pub(crate) enum TextCommit {
     EditNode(Vec<String>),
     NewProcedure(Vec<String>),
+    AddKeyValue(Vec<String>),
     NewFile,
     ConfigField(Vec<String>),
     ConfigDocument,

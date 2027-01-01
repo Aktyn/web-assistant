@@ -264,6 +264,7 @@ pub(super) fn step_kind(step: &WorkflowStepType) -> &'static str {
             step::SystemAction::Notify(_) => "Notify",
             step::SystemAction::OpenUrl(_) => "Open URL",
             step::SystemAction::RunCommand(_) => "Run command",
+            step::SystemAction::RestRequest(_) => "Send REST request",
         },
         WorkflowStepType::Condition(_) => "Condition",
         WorkflowStepType::ForEach(_) => "For each",
@@ -290,6 +291,9 @@ fn step_detail(step: &WorkflowStepType) -> String {
             step::SystemAction::Notify(action) => format!("Message: {}", action.message),
             step::SystemAction::OpenUrl(action) => format!("URL: {}", action.url),
             step::SystemAction::RunCommand(action) => format!("Command: {}", action.command),
+            step::SystemAction::RestRequest(action) => {
+                format!("Rest request: {} {}", action.method, action.url)
+            }
         },
         WorkflowStepType::Condition(step) => format!("Condition: {:?}", step.condition),
         WorkflowStepType::ForEach(step) => {
